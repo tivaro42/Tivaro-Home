@@ -1,0 +1,7 @@
+{
+  "versionCode": 2,
+  "versionName": "1.0.0",
+  "sha256": "d979cfe64f7df6bad2c6481dff6c370faa593e97c0deff02ebb0047d307f48d3",
+  "apkUrl": "https://github.com/tivaro42/Tivaro-Home/releases/download/v1.0.0/TivaroHome.apk",
+  "releaseNotes": "First signed release with TV favourites, Jellyfin artwork, sports fixtures and in-app updates."
+}
