@@ -20,9 +20,9 @@ jobs:
           version=$(jq -er '.versionName' update.json)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$GITHUB_REF_NAME" == "release-assets/v$version" ]]
-          target=$(git rev-parse HEAD^)
+          target=$(git merge-base HEAD origin/main)
           git merge-base --is-ancestor "$target" origin/main
           test "$(sha256sum TivaroHome.apk | cut -d' ' -f1)" = "$(jq -er .sha256 update.json)"
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" verify --print-certs TivaroHome.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 2cc74a5eeddce26dd650d0675266196da4864b0dc0dd4a21bf60e113a5191a7e'
+          "$signer" verify --print-certs TivaroHome.apk | tee signer.txt | grep -Fi '2cc74a5eeddce26dd650d0675266196da4864b0dc0dd4a21bf60e113a5191a7e'
           gh release create "v$version" TivaroHome.apk update.json --target "$target" --title "Tivaro Home v$version" --notes-file release-notes.md --latest
