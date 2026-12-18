@@ -1,0 +1,28 @@
+name: Publish signed release
+on:
+  push:
+    branches: ['release-assets/**']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.versionName' update.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == "release-assets/v$version" ]]
+          target=$(git rev-parse HEAD^)
+          git merge-base --is-ancestor "$target" origin/main
+          test "$(sha256sum TivaroHome.apk | cut -d' ' -f1)" = "$(jq -er .sha256 update.json)"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs TivaroHome.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 2cc74a5eeddce26dd650d0675266196da4864b0dc0dd4a21bf60e113a5191a7e'
+          gh release create "v$version" TivaroHome.apk update.json --target "$target" --title "Tivaro Home v$version" --notes-file release-notes.md --latest
