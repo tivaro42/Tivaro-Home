@@ -18,6 +18,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 import static tv.tivaro.home.Feeds.*;
+import static tv.tivaro.home.Companion.*;
 
 public class Home extends Activity {
     SharedPreferences prefs;
@@ -39,15 +40,49 @@ public class Home extends Activity {
     ImageView backdrop;
     TextView title,subtitle,kicker,profile;
     View hero;
-    int slide, generation, shade;
+    int slide, shade; volatile int generation;
     boolean drawer,active;
     String query="";
+    Bundle shared;
+    boolean linked;
+    boolean usePlayer(){return prefs.getBoolean("usePlayer",false);}
+    String media(String key){return usePlayer()?(shared==null?"":shared.getString(key,"")):pref(key);}
+    boolean defaultHome(){
+        ResolveInfo r=getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),PackageManager.MATCH_DEFAULT_ONLY);
+        return r!=null&&r.activityInfo!=null&&getPackageName().equals(r.activityInfo.packageName);
+    }
+    void chooseHome(){
+        if(defaultHome()){toast("Tivaro Home is your default launcher");return;}
+        if(Build.VERSION.SDK_INT>=29){
+            android.app.role.RoleManager roles=getSystemService(android.app.role.RoleManager.class);
+            if(roles!=null&&roles.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)){
+                try{startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME),8);return;}
+                catch(RuntimeException ignored){}
+            }
+        }
+        homeSettings();
+    }
+    void homeSettings(){
+        try{startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));}
+        catch(RuntimeException e){
+            toast("This TV may restrict changing the Home app. Check Default apps in Settings.");
+            start(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+    void promptHome(){
+        if(prefs.getBoolean("askedHome",false)||defaultHome())return;
+        prefs.edit().putBoolean("askedHome",true).apply();
+        new AlertDialog.Builder(this).setTitle("Make Tivaro Home your default launcher?")
+            .setMessage("Press Home to return here. Some Shield versions restrict this setting.")
+            .setPositiveButton("Choose launcher",(d,n)->chooseHome()).setNegativeButton("Not now",null).show();
+    }
     int dp(int n){return Math.round(n*scale);}
     String pref(String key){return prefs.getString(key,"");}
     void save(String key,String val){prefs.edit().putString(key,val).apply();}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     LinearLayout line(boolean vertical){
         LinearLayout v=new LinearLayout(this);
+        v.setClipChildren(false);v.setClipToPadding(false);
         v.setOrientation(vertical?1:0);
         v.setGravity(Gravity.CENTER_VERTICAL);
         return v;
@@ -165,8 +200,15 @@ public class Home extends Activity {
         TextView heading=label(name,16,0xffeef4f8);
         heading.setTypeface(Typeface.create("sans-serif-medium",0));
         heading.setPadding(dp(48),0,0,0);parent.addView(heading,-1,dp(25));
-        HorizontalScrollView sc=new HorizontalScrollView(this);sc.setHorizontalScrollBarEnabled(false);
-        LinearLayout l=line(false);l.setPadding(dp(42),dp(5),dp(42),dp(12));
+        HorizontalScrollView sc=new HorizontalScrollView(this){
+            protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect){
+                Rect padded=new Rect(rect);
+                padded.inset(-dp(12),0);
+                return super.computeScrollDeltaToGetChildRectOnScreen(padded);
+            }
+        };
+        sc.setClipToPadding(false);sc.setPadding(dp(30),0,dp(30),0);sc.setHorizontalScrollBarEnabled(false);
+        LinearLayout l=line(false);l.setPadding(dp(12),dp(5),dp(12),dp(12));
         sc.addView(l);parent.addView(sc,-1,-2);return l;
     }
     FrameLayout tile(LinearLayout rail,int w,int h,Runnable action,int colour){
@@ -246,9 +288,10 @@ public class Home extends Activity {
         catch(RuntimeException e){toast("Unavailable on this TV");}
     }
     void open(Item item){
+        if(item.owner.equals("setup")){launch("@live");return;}
         if(item.owner.equals("sport")){launch("@scores");return;}
         if(item.owner.equals("jelly")){
-            start(new Intent(this,Playback.class).putExtra("id",item.action).putExtra("position",item.position));
+            start(new Intent(this,Playback.class).putExtra("shared",usePlayer()).putExtra("id",item.action).putExtra("position",item.position));
             return;
         }
         try{
@@ -267,7 +310,8 @@ public class Home extends Activity {
         target.setTag(key);
         Bitmap cached=cache.get(key);
         if(cached!=null){target.setImageBitmap(cached);return;}
-        String token=item.owner.equals("jelly")?pref("token"):null;
+        String token=item.owner.equals("jelly")?media("token"):null;
+        if(token!=null&&!url.startsWith(media("server")+"/Items/"))return;
         art.execute(()->{
             try{
                 Uri uri=Uri.parse(url);
@@ -320,7 +364,16 @@ public class Home extends Activity {
                     info.setPadding(dp(11),0,dp(11),dp(9));
                     info.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0,0x11000000,0xee000000}));
                     TextView t=label(item.title,item.teams==null?14:18,Color.WHITE);t.setTypeface(Typeface.DEFAULT_BOLD);
-                    info.addView(t,-1,dp(24));
+                    if(item.teams!=null){
+                        if(!item.followed.isEmpty())info.addView(label(item.followed,11,mint),-1,dp(16));
+                        String[] scores=item.score.split(" : ");
+                        for(int side=0;side<2;side++){
+                            LinearLayout team=line(false);
+                            team.addView(label(item.teams[side],14,Color.WHITE),new LinearLayout.LayoutParams(0,dp(22),1));
+                            if(scores.length==2)team.addView(label(scores[side],15,mint));
+                            info.addView(team);
+                        }
+                    }else info.addView(t,-1,dp(24));
                     if(!item.detail.isEmpty())info.addView(label(item.detail,12,item.teams==null?0xffdae3ed:mint),-1,dp(19));
                     box.addView(info,new FrameLayout.LayoutParams(dp(195),dp(106),Gravity.CENTER));
                     if(item.progress>0){
@@ -328,7 +381,7 @@ public class Home extends Activity {
                         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp((int)(175*Math.min(1,item.progress))),dp(2),Gravity.BOTTOM);
                         lp.setMargins(dp(12),0,0,dp(6));box.addView(progress,lp);
                     }
-                    if(item.teams!=null)box.setOnLongClickListener(v->{teams(item.teams);return true;});
+                    if(item.teams!=null&&!linked)box.setOnLongClickListener(v->{teams(item.teams);return true;});
                 }
             }
         }
@@ -348,40 +401,89 @@ public class Home extends Activity {
     void refresh(){
         int version=++generation;
         hiddenRows=set("hidden");
-        String base=pref("server"),user=pref("user"),token=pref("token");
-        Set<String> leagues=set("leagues"), favourites=set("teams");
+        boolean reuse=usePlayer();
+        Set<String> leagues=set("leagues");
+        boolean installed=apps.containsKey(TV);
+        Map<String,List<Item>> previous=new HashMap<>(rows);
+        boolean wasLinked=linked;
         io.execute(()->{
-            Map<String,List<Item>> next=new LinkedHashMap<>();
+            Bundle data=request(this,"home",reuse?"use-session":null);
+            Map<String,List<Item>> next=new LinkedHashMap<>(), previews=channels(this);
+            List<Item> tv=programmes(data,previews);
+            if(tv.isEmpty()&&installed)tv.add(new Item("Live TV","Enable launcher favourites in Tivaro","","live","setup"));
+            next.put(TV_ROW,tv);
+            List<Item> picked=new ArrayList<>();
+            if(data!=null){
+                try{
+                    JSONArray followed=new JSONArray(data.getString("leagues","[]"));
+                    for(int n=0;n<followed.length();n++){
+                        JSONObject lg=followed.getJSONObject(n);
+                        String league=lg.getString("name");
+                        next.put(league,wasLinked?previous.getOrDefault(league,Collections.emptyList()):Collections.emptyList());
+                    }
+                }catch(JSONException ignored){}
+            }else for(String league:LEAGUES)if(leagues.contains(league))next.put(league,wasLinked?Collections.emptyList():previous.getOrDefault(league,Collections.emptyList()));
+            if(data!=null&&wasLinked&&!data.getBoolean("locked"))picked.addAll(previous.getOrDefault(TEAMS,Collections.emptyList()));
+            next.put(TEAMS,picked);
             List<Item> resume=new ArrayList<>();
-            if(!token.isEmpty()){
+            String base=reuse?(data==null?"":data.getString("server","")):pref("server");
+            String user=reuse?(data==null?"":data.getString("user","")):pref("user");
+            String token=reuse?(data==null?"":data.getString("token","")):pref("token");
+            if(!token.isEmpty()&&!base.isEmpty()){
                 try{
                     resume.addAll(library(base,user,token,true));
                     next.put("Continue watching",resume);
                     next.put("Recently added  ·  Jellyfin",library(base,user,token,false));
                 }catch(Exception e){handler.post(()->{if(active&&version==generation)toast("Could not load Jellyfin");});}
             }
-            next.putAll(channels(this));
-            List<Item> picked=new ArrayList<>();
-            next.put("Favourite teams",picked);
-            for(int i=0;i<LEAGUES.length;i++){
-                if(!leagues.contains(LEAGUES[i]))continue;
-                String league=LEAGUES[i];
-                try{
-                    List<Item> games=fixtures(i);
-                    for(Item game:games)if(favourites.contains(game.teams[0])||favourites.contains(game.teams[1]))picked.add(game);
-                    if(games.isEmpty())games.add(new Item("No fixtures","Check back later","","scores","sport"));
-                    next.put(league,games);
-                }catch(Exception ignored){
-                    next.put(league,Collections.singletonList(new Item("Scores unavailable","Open Tivaro Sports","","scores","sport")));
-                }
-            }
+            next.putAll(previews);
             handler.post(()->{
                 if(version!=generation||!active)return;
+                shared=data;linked=data!=null;
                 slides.clear();slides.addAll(resume);showSlide();
                 rows.clear();rows.putAll(next);drawRows();
+                if(data!=null){
+                    try{
+                        JSONArray followed=new JSONArray(data.getString("leagues","[]"));
+                        for(int n=0;n<followed.length();n++){
+                            JSONObject lg=followed.getJSONObject(n);
+                            String id=lg.getString("id"), name=lg.getString("name");
+                            sportsRow(version,name,()->games(this,id));
+                        }
+                    }catch(JSONException ignored){}
+                    if(!data.getBoolean("locked"))sportsRow(version,TEAMS,()->games(this,null));
+                }else{
+                    for(int i=0;i<LEAGUES.length;i++){
+                        final int index=i;
+                        if(leagues.contains(LEAGUES[i]))sportsRow(version,LEAGUES[i],()->fixtures(index));
+                    }
+                }
             });
         });
     }
+    void sportsRow(int version,String name,Callable<List<Item>> load){
+        io.execute(()->{
+            if(version!=generation)return;
+            List<Item> results=new ArrayList<>();
+            try{
+                results.addAll(load.call());
+                if(results.isEmpty()&&!name.equals(TEAMS))results.add(new Item("No fixtures","Check back later","","scores","sport"));
+            }catch(Exception e){results.add(new Item("Scores unavailable","Open Tivaro Sports","","scores","sport"));}
+            handler.post(()->{
+                if(version!=generation||!active)return;
+                rows.put(name,results);
+                if(!linked){
+                    Set<String> favourites=set("teams");
+                    List<Item> picked=new ArrayList<>();
+                    for(String league:LEAGUES)for(Item game:rows.getOrDefault(league,Collections.emptyList()))
+                        if(game.teams!=null&&(favourites.contains(game.teams[0])||favourites.contains(game.teams[1])))picked.add(game);
+                    rows.put(TEAMS,picked);
+                }
+                handler.removeCallbacks(redraw);handler.postDelayed(redraw,180);
+            });
+        });
+    }
+    final Runnable redraw=()->{if(active)drawRows();};
     final Runnable rotate=new Runnable(){
         public void run(){
             if(!drawer&&slides.size()>1&&!hero.hasFocus()&&scroll.getScrollY()==0){slide++;showSlide();}
@@ -391,7 +493,7 @@ public class Home extends Activity {
     final Runnable poll=new Runnable(){
         public void run(){refresh();handler.postDelayed(this,60000);}
     };
-    protected void onResume(){super.onResume();active=true;Updates.daily(this);scan();poll.run();handler.postDelayed(rotate,9000);}
+    protected void onResume(){super.onResume();active=true;promptHome();Updates.daily(this);scan();poll.run();handler.postDelayed(rotate,9000);}
     protected void onPause(){active=false;handler.removeCallbacks(poll);handler.removeCallbacks(rotate);super.onPause();}
     protected void onDestroy(){generation++;io.shutdownNow();art.shutdownNow();super.onDestroy();}
     protected void onNewIntent(Intent i){super.onNewIntent(i);if(Intent.ACTION_MAIN.equals(i.getAction())){drawer=false;render();}}
@@ -405,15 +507,16 @@ public class Home extends Activity {
         new AlertDialog.Builder(this).setTitle(title).setItems(labels,(d,n)->choice.select(n)).show();
     }
     void settings(){
-        menu("Tivaro Home",new String[]{"Background colour","Jellyfin","Follow leagues","Favourite teams","Visible rows","Android TV settings","Updates"},n->{
+        menu("Tivaro Home",new String[]{"Background colour","Jellyfin","Follow leagues","Favourite teams","Visible rows","Android TV settings","Updates","Default launcher"},n->{
             switch(n){
                 case 0:menu("Background colour",new String[]{"Midnight","Forest","Plum","Ember","Graphite"},i->{prefs.edit().putInt("shade",i).apply();render();});break;
                 case 1:jelly();break;
-                case 2:leagues();break;
-                case 3:teams(new String[0]);break;
+                case 2:if(linked)launch("@scores");else leagues();break;
+                case 3:if(linked)launch("@scores");else teams(new String[0]);break;
                 case 4:multiple("Visible rows","hidden",rows.keySet().toArray(new String[0]),true);break;
                 case 5:start(new Intent(Settings.ACTION_SETTINGS));break;
                 case 6:Updates.settings(this);break;
+                case 7:chooseHome();break;
             }
         });
     }
@@ -441,6 +544,11 @@ public class Home extends Activity {
     }
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==8&&result!=RESULT_OK&&!defaultHome()){
+            new AlertDialog.Builder(this).setTitle("Home app unchanged")
+                .setMessage("You can also try Android’s Home settings. Some TVs only allow the built-in launcher.")
+                .setNegativeButton("Close",null).setPositiveButton("Home settings",(d,n)->homeSettings()).show();
+        }
         if(code==2&&result==RESULT_OK&&data!=null){save("account",data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME));profile.setText(initial());}
     }
     EditText input(LinearLayout form,String hint){
@@ -453,12 +561,35 @@ public class Home extends Activity {
         }).show();
     }
     void jelly(){
+        String suggested=shared==null?"":shared.getString("server","");
+        if(shared!=null&&shared.getBoolean("locked"))toast("Tivaro parental lock prevents sharing");
+        if(!suggested.isEmpty()){
+            menu("Jellyfin",new String[]{"Use Tivaro session · "+suggested,"Connect manually","Disconnect"},i->{
+                if(i==1){login(suggested);return;}
+                prefs.edit().putBoolean("usePlayer",i==0).remove("server").remove("user").remove("token").apply();
+                cache.evictAll();slides.clear();rows.clear();render();refresh();
+            });
+        }else if(!pref("server").isEmpty())login(pref("server"));
+        else{
+            toast("Looking for Jellyfin servers…");
+            io.execute(()->{
+                Map<String,String> servers=Discovery.find();
+                handler.post(()->{
+                    if(!active)return;
+                    if(servers.isEmpty()){toast("No servers found. Enter your server address.");login("");return;}
+                    servers.put("","Enter address manually");
+                    menu("Choose a Jellyfin server",servers.values().toArray(new String[0]),i->login(new ArrayList<>(servers.keySet()).get(i)));
+                });
+            });
+        }
+    }
+    void login(String suggested){
         LinearLayout form=line(true);
         EditText server=input(form,"https://jellyfin.example.org"),user=input(form,"Username"),password=input(form,"Password");
-        server.setText(pref("server"));password.setInputType(129);
+        server.setText(suggested);password.setInputType(129);
         new AlertDialog.Builder(this).setTitle("Jellyfin  ·  Use HTTPS for secure sign-in").setView(form)
         .setNegativeButton("Cancel",null).setNeutralButton("Disconnect",(d,n)->{
-            prefs.edit().remove("server").remove("token").remove("user").apply();cache.evictAll();slides.clear();rows.clear();render();refresh();
+            prefs.edit().putBoolean("usePlayer",false).remove("server").remove("token").remove("user").apply();cache.evictAll();slides.clear();rows.clear();render();refresh();
         }).setPositiveButton("Connect",(d,n)->{
             String base=server.getText().toString().trim().replaceAll("/+$","");
             String login=user.getText().toString(),pass=password.getText().toString();
@@ -469,7 +600,7 @@ public class Home extends Activity {
                     String token=result.getString("AccessToken"),id=result.getJSONObject("User").getString("Id");
                     handler.post(()->{
                         if(isDestroyed())return;
-                        prefs.edit().putString("token",token).putString("user",id).putString("server",base).apply();
+                        prefs.edit().putBoolean("usePlayer",false).putString("token",token).putString("user",id).putString("server",base).apply();
                         cache.evictAll();toast("Jellyfin connected");refresh();
                     });
                 }catch(Exception e){handler.post(()->toast("Check Jellyfin URL and sign-in details"));}

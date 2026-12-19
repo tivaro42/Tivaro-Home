@@ -15,6 +15,7 @@ class Feeds {
     static class Item {
         String title,detail,image,action,owner,teams[];
         double progress;
+        String score="",followed="";
         int position;
         Item(String t,String d,String i,String a,String o){
             title=t;detail=d;image=i;action=a;owner=o;
@@ -92,15 +93,16 @@ class Feeds {
     static List<Item> fixtures(int index)throws Exception{
         String path="https://site.api.espn.com/apis/site/v2/sports/"+PATH[index]+"/scoreboard";
         java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat("yyyyMMdd",Locale.US);
-        Calendar end=Calendar.getInstance();
+        Calendar start=Calendar.getInstance(),end=Calendar.getInstance();
+        start.add(Calendar.DATE,-3);
         end.add(Calendar.DATE,7);
         JSONArray games;
         try{
-            games=json(path+"?dates="+fmt.format(new Date())+"-"+fmt.format(end.getTime())+"&limit=100",null,null).getJSONArray("events");
+            games=json(path+"?dates="+fmt.format(start.getTime())+"-"+fmt.format(end.getTime())+"&limit=100",null,null).getJSONArray("events");
         }catch(IOException|JSONException failure){
             games=json(path,null,null).getJSONArray("events");
         }
-        List<Item> result=new ArrayList<>();
+        List<Item> result=new ArrayList<>(), finals=new ArrayList<>();
         for(int i=0;i<games.length();i++){
             JSONObject game=games.getJSONObject(i), status=game.getJSONObject("status").getJSONObject("type");
             JSONArray pair=game.getJSONArray("competitions").getJSONObject(0).getJSONArray("competitors");
@@ -116,8 +118,11 @@ class Feeds {
             String score=pre?"  v  ":"   "+a.optString("score")+" – "+b.optString("score")+"   ";
             Item item=new Item(a.getJSONObject("team").optString("abbreviation")+score+b.getJSONObject("team").optString("abbreviation"),(live?"LIVE  ·  ":"")+label,"","scores","sport");
             item.teams=teams;
-            if(live)result.add(0,item);else result.add(item);
+            if(!pre)item.score=a.optString("score")+" : "+b.optString("score");
+            if(live)result.add(0,item);else if(pre)result.add(item);else finals.add(0,item);
         }
+        if(result.size()>22)result=new ArrayList<>(result.subList(0,22));
+        result.addAll(finals.subList(0,Math.min(10,finals.size())));
         return result;
     }
 }
