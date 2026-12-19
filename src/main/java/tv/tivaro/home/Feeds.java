@@ -15,7 +15,10 @@ class Feeds {
     static class Item {
         String title,detail,image,action,owner,teams[];
         double progress;
-        String score="",followed="";
+        String score="",followed="",rating="",homeBadge="",awayBadge="",leagueBadge="",venue="",league="";
+        String broadcast="",homeGoals="",awayGoals="";
+        long duration,time;
+        boolean live,finished;
         int position;
         Item(String t,String d,String i,String a,String o){
             title=t;detail=d;image=i;action=a;owner=o;
@@ -52,7 +55,7 @@ class Feeds {
         c.setReadTimeout(9000);
         if(token!=null){
             c.setInstanceFollowRedirects(false);
-            c.setRequestProperty("Authorization","MediaBrowser Client=\"Tivaro Home\", Device=\"Android TV\", DeviceId=\""+device+"\", Version=\"0.1\", Token=\""+token+"\"");
+            c.setRequestProperty("Authorization","MediaBrowser Client=\"Tivaro Home\", Device=\"Android TV\", DeviceId=\""+device+"\", Version=\"1.2.0\", Token=\""+token+"\"");
         }
         return c;
     }
@@ -68,7 +71,7 @@ class Feeds {
             try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"))){
                 StringBuilder s=new StringBuilder();
                 for(String line;(line=r.readLine())!=null;) s.append(line);
-                return new JSONObject(s.toString());
+                return s.length()==0?new JSONObject():new JSONObject(s.toString());
             }
         }finally{c.disconnect();}
     }
@@ -84,11 +87,22 @@ class Feeds {
             Item card=new Item(series.isEmpty()?title:series,series.isEmpty()?o.optString("ProductionYear"):title,
                 base+"/Items/"+art+"/Images/"+(poster?"Primary":"Backdrop")+"/0?maxWidth=1280",id,"jelly");
             JSONObject data=o.optJSONObject("UserData");
+            card.duration=o.optLong("RunTimeTicks",0)/10000L;
+            card.rating=o.optString("OfficialRating","");
+            if(o.optDouble("CommunityRating",0)>0)card.rating+=String.format(Locale.getDefault(),"   ★ %.1f",o.optDouble("CommunityRating"));
             if(data!=null)card.progress=data.optDouble("PlayedPercentage",0)/100;
             if(data!=null)card.position=(int)(data.optLong("PlaybackPositionTicks",0)/10000L);
             list.add(card);
         }
         return list;
+    }
+    static Set<String> roster(int index)throws Exception{
+        String url="https://site.api.espn.com/apis/site/v2/sports/"+PATH[index]+"/teams?limit=1000";
+        JSONArray teams=json(url,null,null).getJSONArray("sports").getJSONObject(0).getJSONArray("leagues")
+            .getJSONObject(0).getJSONArray("teams");
+        Set<String> result=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for(int i=0;i<teams.length();i++)result.add(teams.getJSONObject(i).getJSONObject("team").getString("displayName"));
+        return result;
     }
     static List<Item> fixtures(int index)throws Exception{
         String path="https://site.api.espn.com/apis/site/v2/sports/"+PATH[index]+"/scoreboard";
@@ -96,12 +110,13 @@ class Feeds {
         Calendar start=Calendar.getInstance(),end=Calendar.getInstance();
         start.add(Calendar.DATE,-3);
         end.add(Calendar.DATE,7);
-        JSONArray games;
+        JSONObject board;
         try{
-            games=json(path+"?dates="+fmt.format(start.getTime())+"-"+fmt.format(end.getTime())+"&limit=100",null,null).getJSONArray("events");
+            board=json(path+"?dates="+fmt.format(start.getTime())+"-"+fmt.format(end.getTime())+"&limit=100",null,null);
         }catch(IOException|JSONException failure){
-            games=json(path,null,null).getJSONArray("events");
+            board=json(path,null,null);
         }
+        JSONArray games=board.getJSONArray("events"),jsonLeagues=board.optJSONArray("leagues");
         List<Item> result=new ArrayList<>(), finals=new ArrayList<>();
         for(int i=0;i<games.length();i++){
             JSONObject game=games.getJSONObject(i), status=game.getJSONObject("status").getJSONObject("type");
@@ -118,6 +133,19 @@ class Feeds {
             String score=pre?"  v  ":"   "+a.optString("score")+" – "+b.optString("score")+"   ";
             Item item=new Item(a.getJSONObject("team").optString("abbreviation")+score+b.getJSONObject("team").optString("abbreviation"),(live?"LIVE  ·  ":"")+label,"","scores","sport");
             item.teams=teams;
+            item.homeBadge=a.getJSONObject("team").optString("logo");
+            item.awayBadge=b.getJSONObject("team").optString("logo");
+            item.league=LEAGUES[index];item.live=live;item.finished=state.equals("post");
+            JSONObject venue=game.getJSONArray("competitions").getJSONObject(0).optJSONObject("venue");
+            if(venue!=null)item.venue=venue.optString("fullName");
+            try{item.time=java.time.Instant.parse(game.getString("date")).toEpochMilli();}catch(Exception ignored){
+                try{item.time=java.time.OffsetDateTime.parse(game.getString("date")).toInstant().toEpochMilli();}catch(Exception ignoredDate){}
+            }
+            JSONArray comps=jsonLeagues;
+            if(comps!=null&&comps.length()>0){
+                JSONArray logos=comps.getJSONObject(0).optJSONArray("logos");
+                if(logos!=null&&logos.length()>0)item.leagueBadge=logos.getJSONObject(0).optString("href");
+            }
             if(!pre)item.score=a.optString("score")+" : "+b.optString("score");
             if(live)result.add(0,item);else if(pre)result.add(item);else finals.add(0,item);
         }

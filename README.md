@@ -1,39 +1,27 @@
-# Tivaro Home 1.1.0
+# Tivaro Home 1.2.0
 
-Independent Android TV launcher for Android 8.0 and newer. Verified at build and packaging level only. Uninstall the earlier debug APK before installing this signed release. This clears preferences.
+Android TV launcher for Android 8.0 and newer. Install over an earlier signed release to retain settings. An old debug build requires uninstalling first, which clears preferences. Some Shield firmware versions restrict the default Home app. Keep the system launcher installed.
 
-## Try on a Shield
+## Using Home
 
-Sideload TivaroHome.apk and open Tivaro Home from Apps. With ADB connected you can use:
+- Select the hero and press Left or Right to browse Jellyfin. Select again to resume. Ratings and estimated finish times depend on server metadata. The carousel pauses while focused.
+- In Favourite apps, use + to pin apps or shortcuts. Hold Select to open, move or remove a pin.
+- In Settings → Visible rows, choose a row to move it up, down or to the top, or to hide or show it. Empty feeds are skipped.
+- In Settings → Favourite teams, choose any available league to load its roster. My teams shows local and player favourites. Teams marked Tivaro are managed in the player. Roster coverage and match data depend on each sports provider.
+- Select the account circle for Google sign-in or the device account chooser. A photo appears when Google or the matching player account provides one. The Android OAuth client for direct sign-in needs package tv.tivaro.home and the SHA-1 of the installed signing certificate registered with Google. The device account picker supplies an account name only.
 
-    adb install TivaroHome.apk
-    adb shell am start -n tv.tivaro.home/.Home
+## Player integration
 
-The first launch offers to open Android’s Home chooser. You can retry from Settings → Default launcher. Some Shield firmware pins the system launcher. Keep it installed and enabled.
+Use the separate Tivaro 1.1.103-home2 build on the same TV. It shares visible favourite channels from selected live playlists without requiring the preview-channel switch. The signed companion provides current guide entries, leagues, rosters, club badges, favourite teams and Jellyfin settings. The public stock player only offers Android TV preview channels. Local settings remain available without the companion.
 
-* Press + to pin apps and Tivaro shortcuts. Hold Select on a favourite to open, shift or remove it. Hold Select in Apps to pin.
-* The gear opens background colours, Jellyfin sign-in, league and team selection, row visibility and Android settings. The circle beside it opens the Google account chooser if available. The initial reflects the chosen account, not a synced profile photo.
-* For Jellyfin use the server base URL including scheme and any base path. Prefer HTTPS. A session token is stored in private app preferences. Disconnect removes it locally. Passwords are not saved. The carousel cycles every nine seconds and pauses when focused. Select to direct-play a file from its saved position. No transcoding, subtitle selection or progress write-back yet.
-* Enable launcher favourites in Tivaro. The launcher reads accessible Android TV preview channels. Device permissions and provider publishing determine what appears. No private Netflix, Prime or YouTube feeds are accessed. Provider links open in their own app.
-* Follow leagues before choosing teams. Hold Select on a match to follow either team. Names come from the current fixture list. ESPN public scoreboard requests refresh about once a minute while visible. The default schedule is used if the upcoming week query fails. Feeds may be delayed or unavailable. Search covers loaded cards and TV apps.
-* Tivaro 1.1.102 uses explicit MainActivity intents to tivaro://widget/channels (Live), tivaro://widget/scores (Sports) and com.tivaro.player.OPEN_NEW_EPISODES. The player handles its own channel intent URIs. These are version-dependent. No verified full-screen guide, per-match or Jellyfin item route was found. Local sports preferences apply when the companion integration is unavailable.
+Both apps check package signatures. Parental lock blocks the companion feed. The selected Google account is matched against the signed-in player when it reports an email. Home reads settings from the local player, including data already synced by that player. Home does not independently download cloud backups.
 
-## Build and device checks
+If no manual session or explicit disconnect was saved, Home uses a shared Jellyfin session in memory. Settings → Jellyfin can disconnect or connect manually. Standalone discovery uses UDP 7359. Prefer HTTPS. Passwords are not stored. Manual session tokens stay in app-private preferences. Media3 negotiates a source, retries incompatible direct play with HLS when available and reports playback position. Transcoding requires server support and permission.
 
-Use Android Studio with JDK 17, SDK 35 and Gradle 8.9, or run gradle assembleDebug in this directory. The project uses platform APIs only.
+## Builds and releases
 
-Check D-pad movement from Home through the hero and all rows. Pin, move and remove a shortcut, then relaunch. Confirm a published Tivaro channel opens the expected stream. Try a Jellyfin episode with a saved position. Check a followed team's game before and after a refresh. Confirm Back returns from the player and that system Settings remains reachable.
+Use Gradle 8.9, JDK 17 or 21, SDK 35 and Android Build Tools 35.0.0. Run gradle assembleRelease and sign the unsigned APK with the existing release key kept outside this repository. The signed release must have a higher versionCode than the previous version.
 
-## Updates
+The release workflow publishes a pre-signed TivaroHome.apk and update.json from a release-assets/vX.Y.Z branch with release-notes.md. The manifest includes versionName, versionCode, sha256, apkUrl and releaseNotes. The app checks the latest GitHub release on resume at most once a day or manually in Settings → Updates. Android requires installation consent.
 
-[Download the latest signed APK](https://github.com/tivaro42/Tivaro-Home/releases/latest/download/TivaroHome.apk). Open Settings → Updates to check manually or disable automatic checks. By default the launcher checks GitHub on resume at most once per day. Android requires permission to install unknown apps from Tivaro Home. After enabling it, check again and confirm installation.
-
-Each release needs a vX.Y.Z tag, a higher versionCode, a TivaroHome.apk signed with the same private key and an update.json asset containing versionName, versionCode, sha256 and releaseNotes. The launcher checks the signed package identity, version and SHA-256 before requesting installation. Keep the signing key and its password outside the repository.
-
-## Home rows in 1.1.0
-
-Favourite apps appear first, then Favourite TV programmes, one row for each followed league, Favourite teams, Jellyfin and other apps. Empty rows are omitted. TV programmes use the current guide entry for each eligible favourite channel when shared by Tivaro. Enable launcher favourites in the player.
-
-The standard Tivaro 1.1.103 release offers preview channels only. A separate compatible player build is required to share guide entries, followed leagues, team snapshots and Jellyfin settings. Both apps check signing certificates. The companion disables sharing when parental lock is on. To reuse a shared session choose Settings → Jellyfin → Use Tivaro session. This grants the launcher Jellyfin access in memory. Disconnect to stop using it.
-
-Without a shared server, opening Jellyfin setup searches the local network via UDP port 7359. Choose your server before entering credentials. This can be blocked by network isolation or a disabled discovery service. Manual entry remains available.
+The Java probes in tests exercise Jellyfin LAN discovery and playback URL handling. Device checks still needed include D-pad focus, profile images, account matching, stream decoding and playback progress.

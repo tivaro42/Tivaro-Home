@@ -43,7 +43,7 @@ final class Companion {
                 String name=o.getString("channel"),title=o.optString("title",name);
                 Item original=channels.get(name);
                 out.add(new Item(title,title.equals(name)?"Live TV":name,original==null?"":original.image,
-                    "tivaro://launcher/channel?id="+Uri.encode(o.getString("id")),TV));
+                    "tivaro://widget/channel?id="+Uri.encode(o.getString("id")),TV));
             }
         }catch(JSONException ignored){}
         return out;
@@ -57,10 +57,20 @@ final class Companion {
             for(int n=0;n<a.length();n++){
                 JSONObject o=a.getJSONObject(n);
                 Item card=new Item(o.getString("title"),o.optString("detail"),"","scores","sport");
+                card.followed=o.optString("team");
+                card.homeBadge=o.optString("badge");
+                card.broadcast=o.optString("broadcast");
+                card.homeGoals=o.optString("homeGoals");
+                card.awayGoals=o.optString("awayGoals");
                 if(o.has("home")){
                     card.teams=new String[]{o.getString("home"),o.getString("away")};
+                    card.homeBadge=o.optString("homeBadge");card.awayBadge=o.optString("awayBadge");
+                    card.leagueBadge=o.optString("leagueBadge");card.venue=o.optString("venue");
+                    card.league=o.optString("league");card.time=o.optLong("time");
+                    card.live=o.optBoolean("live",card.detail.startsWith("LIVE"));
+                    card.finished=o.optBoolean("finished",card.detail.startsWith("FT"));
                     card.score=o.getString("score");
-                    card.followed=o.optString("team");
+
                 }
                 list.add(card);
             }
