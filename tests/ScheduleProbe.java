@@ -25,6 +25,13 @@ class ScheduleProbe {
         Item live=game(now,"Premier League","Everton");live.live=true;
         expect(select(Arrays.asList(next,finalGame,live),"Man Utd",now).get(0)==live);
         expect(select(Arrays.asList(next,next),null,now).size()==1);
+        Item early=game(now-3*HOUR,"Premier League","Leeds");
+        early.teams[0]="Arsenal";early.finished=true;early.ended=now-HOUR;
+        expect(select(Arrays.asList(finalGame,early),null,now).equals(Arrays.asList(early,finalGame)));
+        Item idle=game(0,"","");
+        List<Item> clubs=Arrays.asList(idle,next,cup);
+        sortByKickoff(clubs);
+        expect(clubs.equals(Arrays.asList(cup,next,idle)));
         for(String filename:args){
             JSONObject feed=new JSONObject(new String(Files.readAllBytes(Paths.get(filename)),"UTF-8"));
             String club=feed.getJSONObject("team").getString("displayName");

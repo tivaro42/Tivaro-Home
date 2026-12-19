@@ -98,6 +98,7 @@ public class Home extends Activity {
                 picked.add(idle);
             }
         }
+        Schedule.sortByKickoff(picked);
         rows.put(TEAMS,picked);
     }
     Map<String,String> paths(){
@@ -148,21 +149,47 @@ public class Home extends Activity {
         ResolveInfo r=getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),PackageManager.MATCH_DEFAULT_ONLY);
         return r!=null&&r.activityInfo!=null&&getPackageName().equals(r.activityInfo.packageName);
     }
+    boolean fallbackEnabled(){
+        String services=Settings.Secure.getString(getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        ComponentName service=new ComponentName(this,ShieldHome.class);
+        if(services!=null)for(String entry:services.split(":"))
+            if(service.equals(ComponentName.unflattenFromString(entry)))return true;
+        return false;
+    }
+    void accessibilitySettings(){
+        String pkg="com.android.tv.settings";
+        Intent[] routes={
+            new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).setPackage(pkg),
+            new Intent().setClassName(pkg,pkg+".accessibility.AccessibilityActivity"),
+            new Intent().setClassName(pkg,pkg+".device.accessibility.AccessibilityActivity"),
+            new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        };
+        for(Intent route:routes)try{
+            ActivityInfo info=route.resolveActivityInfo(getPackageManager(),PackageManager.MATCH_DEFAULT_ONLY);
+            if(info==null||!info.exported||"android".equals(info.packageName))continue;
+            startActivity(route.setClassName(info.packageName,info.name));
+            return;
+        }catch(RuntimeException ignored){}
+        Toast.makeText(this,"Device Preferences → Accessibility → Tivaro Home button",Toast.LENGTH_LONG).show();
+        start(new Intent(Settings.ACTION_SETTINGS));
+    }
     void launcherOptions(){
-        page("Default launcher",new String[]{"Choose Home app","Shield Home button fallback","Android Home settings"},i->{
+        page(defaultHome()?"Default launcher · Tivaro Home":"Default launcher",new String[]{"Choose Home app","Shield Home button fallback","Android Home settings"},i->{
             if(i==0)chooseHome();
             else if(i==2)homeSettings();
             else new AlertDialog.Builder(this).setTitle("Shield Home button fallback")
-                .setMessage("If Home still opens Android TV, enable Tivaro Home button in Accessibility. It opens Tivaro Home when the built-in launcher appears. It only receives launcher window changes and cannot read screen contents. Turn it off there to restore normal behaviour.")
-                .setPositiveButton("Accessibility settings",(d,n)->start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setMessage((fallbackEnabled()?"Enabled. ":"Disabled. ")+
+                    "This redirects Home after the built-in launcher opens, so it may briefly appear. Only launcher window changes are detected. Screen contents are private.\n\nTo change it, go to Settings → Device Preferences → Accessibility → Tivaro Home button.")
+                .setPositiveButton("Accessibility settings",(d,n)->accessibilitySettings())
                 .setNegativeButton("Cancel",null).show();
         });
     }
     void chooseHome(){
-        if(defaultHome()){toast("Tivaro Home is your default launcher");return;}
+        if(defaultHome()){homeSettings();return;}
         if(Build.VERSION.SDK_INT>=29){
             android.app.role.RoleManager roles=getSystemService(android.app.role.RoleManager.class);
             if(roles!=null&&roles.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)){
+                if(roles.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)){homeSettings();return;}
                 try{startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME),8);return;}
                 catch(RuntimeException ignored){}
             }
@@ -495,11 +522,16 @@ public class Home extends Activity {
         try{if(i==null)throw new ActivityNotFoundException();startActivity(i);}
         catch(RuntimeException e){toast("Unavailable on this TV");}
     }
+    boolean playerHasFeed(){
+        ProviderInfo provider=getPackageManager().resolveContentProvider(URI.getAuthority(),0);
+        return provider!=null&&TV.equals(provider.packageName);
+    }
     void open(Item item){
         if(item.owner.equals("setup")){
             new AlertDialog.Builder(this).setTitle("Favourite TV programmes")
                 .setMessage(item.detail.startsWith("Accounts")?"Choose the same Google account in Home and Tivaro.":shared==null?
-                    "Install the matching Tivaro Player companion on this TV and open it once. Stock Tivaro only shares Android TV preview channels.":
+                    (playerHasFeed()?"Home could not connect securely to Tivaro Player. Open Player and return to Home to try again.":
+                    "This Tivaro Player build does not share favourites. The public 1.1.103 release lacks this feature. Install a Player build with Home sharing over the existing app, then open Player once. No extra app or sharing switch is needed."):
                     shared.getBoolean("locked")?"Tivaro parental controls restrict sharing.":"Check favourite channels in your active Tivaro guide playlists.")
                 .setPositiveButton("Open Tivaro",(d,n)->launch("@live")).setNegativeButton("Close",null).show();return;
         }
@@ -711,7 +743,7 @@ public class Home extends Activity {
             Bundle data=mismatch?null:incoming;
             Map<String,List<Item>> next=new LinkedHashMap<>(), previews=channels(this);
             List<Item> tv=programmes(data,previews);
-            if(tv.isEmpty()&&installed)tv.add(new Item("Favourite TV programmes",mismatch?"Accounts differ · Select for details":data==null?"Player update required":data.getBoolean("locked")?"Parental lock enabled":"No visible favourites","","live","setup"));
+            if(tv.isEmpty()&&installed)tv.add(new Item("Favourite TV programmes",mismatch?"Accounts differ · Select for details":data==null?(playerHasFeed()?"Player connection unavailable":"Player lacks Home sharing"):data.getBoolean("locked")?"Parental lock enabled":"No visible favourites","","live","setup"));
             next.put(TV_ROW,tv);
             List<Item> picked=new ArrayList<>();
             if(data!=null){
@@ -809,7 +841,12 @@ public class Home extends Activity {
     protected void onResume(){super.onResume();active=true;promptHome();scan();poll.run();handler.postDelayed(rotate,9000);}
     protected void onPause(){active=false;handler.removeCallbacks(poll);handler.removeCallbacks(rotate);super.onPause();}
     protected void onDestroy(){generation++;io.shutdownNow();art.shutdownNow();super.onDestroy();}
-    protected void onNewIntent(Intent i){super.onNewIntent(i);if(Intent.ACTION_MAIN.equals(i.getAction())){drawer=false;render();}}
+    protected void onNewIntent(Intent i){super.onNewIntent(i);if(Intent.ACTION_MAIN.equals(i.getAction())){
+            if(drawer||scroll==null){drawer=false;render();return;}
+            if(appRail!=null&&appRail.getChildCount()>0&&order().get(0).equals(APPS))appRail.getChildAt(0).requestFocus();
+            else hero.requestFocus();
+            scroll.scrollTo(0,0);
+        }}
     public void onBackPressed(){
         if(drawer){drawer=false;render();}
         else if(scroll.getScrollY()>0){scroll.smoothScrollTo(0,0);hero.requestFocus();}

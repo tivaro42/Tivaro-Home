@@ -20,7 +20,8 @@ public final class ShieldHome extends AccessibilityService {
         last=now;
         try{
             startActivity(new Intent(this,Home.class).setAction(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                .addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    |Intent.FLAG_ACTIVITY_NO_ANIMATION),android.app.ActivityOptions.makeCustomAnimation(this,0,0).toBundle());
         }catch(RuntimeException ignored){}
     }
     @Override public void onInterrupt(){}

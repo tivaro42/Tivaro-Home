@@ -145,6 +145,9 @@ final class Schedule {
             }
         }
     }
+    static void sortByKickoff(List<Item> cards){
+        cards.sort(Comparator.comparingLong(game->game.time>0?game.time:Long.MAX_VALUE));
+    }
     static int rank(Item i){return i.live?0:i.finished?1:2;}
     static List<Item> select(Collection<Item> source,String team,long now){
         List<Item> sorted=new ArrayList<>();
@@ -165,6 +168,7 @@ final class Schedule {
             if(team!=null)break;
             if(game.live||game.finished){busy.add(a);busy.add(b);}
         }
+        sortByKickoff(result);
         return result;
     }
 }

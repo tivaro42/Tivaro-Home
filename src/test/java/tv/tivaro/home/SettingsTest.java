@@ -30,6 +30,18 @@ public class SettingsTest {
         assertFalse(child.isShowing());
         assertTrue(parent.isShowing());
     }
+    public static class SelectedHome extends Home {
+        @Override boolean defaultHome(){return true;}
+    }
+    @Test public void selectedLauncherOpensSystemSettings(){
+        try(org.robolectric.android.controller.ActivityController<SelectedHome> controller=Robolectric.buildActivity(SelectedHome.class).create().start()){
+            SelectedHome h=controller.get();
+            h.chooseHome();
+            assertEquals(android.provider.Settings.ACTION_HOME_SETTINGS,shadowOf(h).getNextStartedActivity().getAction());
+            h.accessibilitySettings();
+            assertEquals(android.provider.Settings.ACTION_SETTINGS,shadowOf(h).getNextStartedActivity().getAction());
+        }
+    }
     @Test public void backReturnsOneLevel(){
         try(org.robolectric.android.controller.ActivityController<Home> controller=Robolectric.buildActivity(Home.class).create().start()){
             Home h=controller.get();

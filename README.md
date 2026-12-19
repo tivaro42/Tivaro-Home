@@ -1,4 +1,4 @@
-# Tivaro Home 1.3.1
+# Tivaro Home 1.3.2
 
 Android TV launcher for Android 8.0 and newer. Install over an earlier signed release to retain settings. An old debug build requires uninstalling first, which clears preferences. Some Shield firmware versions restrict the default Home app. Keep the system launcher installed.
 
@@ -14,11 +14,11 @@ Android TV launcher for Android 8.0 and newer. Install over an earlier signed re
 
 ## Shield Home button
 
-If Android Home selection is ignored, go to Settings → Default launcher → Shield Home button fallback, open Accessibility settings and enable Tivaro Home button. This optional service reacts to stock launcher window changes. It cannot read the screen or intercept keys. It leaves the stock launcher installed. A brief flash of the stock launcher is possible. Turn the service off in Accessibility to revert. Some firmware restricts accessibility for sideloaded apps.
+Choose Home app opens Android Home settings when Tivaro is already selected. If the Accessibility shortcut is unavailable, open Device Preferences → Accessibility from system settings. If Android Home selection is ignored, go to Settings → Default launcher → Shield Home button fallback, open Accessibility settings and enable Tivaro Home button. This optional service reacts to stock launcher window changes. It cannot read the screen or intercept keys. It leaves the stock launcher installed. A brief flash of the stock launcher is possible. Turn the service off in Accessibility to revert. Some firmware restricts accessibility for sideloaded apps.
 
 ## Fixtures
 
-Live games take priority. A completed result remains for 12 hours after the reported finish or an observed transition to full time. If neither is available, Home estimates the finish at two hours after kickoff. League rows refresh from competition schedules. Favourite clubs use the earliest upcoming game across available competitions. The football feed uses ESPN's combined soccer schedule. Coverage varies by competition and feed availability.
+League and favourite team cards appear in kickoff order, earliest first, with undated cards last. Live games take priority when choosing which fixture to show for a club. A completed result remains for 12 hours after the reported finish or an observed transition to full time. If neither is available, Home estimates the finish at two hours after kickoff. League rows refresh from competition schedules. Favourite clubs use the earliest upcoming game across available competitions. The football feed uses ESPN's combined soccer schedule. Coverage varies by competition and feed availability.
 
 ## Player integration
 
