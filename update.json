@@ -1,0 +1,7 @@
+{
+  "versionCode": 3,
+  "versionName": "1.1.0",
+  "sha256": "8adcfd445b8e117c012d9b52182ef49b342dde3a39b4cd453db5c74615ddf3eb",
+  "apkUrl": "https://github.com/tivaro42/Tivaro-Home/releases/download/v1.1.0/TivaroHome.apk",
+  "releaseNotes": "Default launcher prompt, focus margins, Jellyfin discovery and reordered sports rows. Shared settings require a compatible player update."
+}
