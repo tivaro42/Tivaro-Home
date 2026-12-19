@@ -149,7 +149,7 @@ public class Home extends Activity {
         return r!=null&&r.activityInfo!=null&&getPackageName().equals(r.activityInfo.packageName);
     }
     void launcherOptions(){
-        menu("Default launcher",new String[]{"Choose Home app","Shield Home button fallback","Android Home settings"},i->{
+        page("Default launcher",new String[]{"Choose Home app","Shield Home button fallback","Android Home settings"},i->{
             if(i==0)chooseHome();
             else if(i==2)homeSettings();
             else new AlertDialog.Builder(this).setTitle("Shield Home button fallback")
@@ -446,7 +446,8 @@ public class Home extends Activity {
         List<String> names=order();
         String[] labels=new String[names.size()];
         for(int i=0;i<names.size();i++)labels[i]=(hiddenRows.contains(names.get(i))?"○   ":"✓   ")+names.get(i);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Visible rows").setItems(labels,(d,i)->{
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Visible rows").setItems(labels,null).show();
+        dialog.getListView().setOnItemClickListener((list,view,i,id)->{
             String name=names.get(i);
             menu(name,new String[]{"Move up","Move down","Move to top",hiddenRows.contains(name)?"Show":"Hide"},op->{
                 int dest=op==0?Math.max(0,i-1):op==1?Math.min(names.size()-1,i+1):op==2?0:i;
@@ -459,9 +460,9 @@ public class Home extends Activity {
                     names.remove(i);names.add(dest,name);
                     save("order",new JSONArray(names).toString());
                 }
-                drawRows();manageRows(dest);
+                drawRows();dialog.dismiss();manageRows(dest);
             });
-        }).show();
+        });
         dialog.getListView().setSelection(selection);
     }
     void add(){
@@ -803,9 +804,9 @@ public class Home extends Activity {
         }
     };
     final Runnable poll=new Runnable(){
-        public void run(){refresh();handler.postDelayed(this,60000);}
+        public void run(){Updates.daily(Home.this);refresh();handler.postDelayed(this,60000);}
     };
-    protected void onResume(){super.onResume();active=true;promptHome();Updates.daily(this);scan();poll.run();handler.postDelayed(rotate,9000);}
+    protected void onResume(){super.onResume();active=true;promptHome();scan();poll.run();handler.postDelayed(rotate,9000);}
     protected void onPause(){active=false;handler.removeCallbacks(poll);handler.removeCallbacks(rotate);super.onPause();}
     protected void onDestroy(){generation++;io.shutdownNow();art.shutdownNow();super.onDestroy();}
     protected void onNewIntent(Intent i){super.onNewIntent(i);if(Intent.ACTION_MAIN.equals(i.getAction())){drawer=false;render();}}
@@ -818,8 +819,17 @@ public class Home extends Activity {
     void menu(String title,String[] labels,Choice choice){
         new AlertDialog.Builder(this).setTitle(title).setItems(labels,(d,n)->choice.select(n)).show();
     }
+    // Keep parent lists mounted so Android Back restores their selection and scroll position.
+    AlertDialog page(String title,String[] labels,Choice choice){
+        AlertDialog parent=new AlertDialog.Builder(this).setTitle(title).setItems(labels,null).show();
+        parent.getListView().setOnItemClickListener((list,view,index,id)->choice.select(index));
+        return parent;
+    }
+    AlertDialog waiting(String message){
+        return new AlertDialog.Builder(this).setMessage(message).setNegativeButton("Cancel",null).show();
+    }
     void settings(){
-        menu("Tivaro Home",new String[]{"Background colour","Jellyfin","Follow leagues","Favourite teams","Visible rows","Android TV settings","Updates","Default launcher"},n->{
+        page("Tivaro Home",new String[]{"Background colour","Jellyfin","Follow leagues","Favourite teams","Visible rows","Android TV settings","Updates","Default launcher"},n->{
             switch(n){
                 case 0:menu("Background colour",new String[]{"Midnight","Forest","Plum","Ember","Graphite"},i->{prefs.edit().putInt("shade",i).apply();render();});break;
                 case 1:jelly();break;
@@ -852,21 +862,21 @@ public class Home extends Activity {
         List<String> options=new ArrayList<>(leagues.keySet());
         Collections.sort(options,String.CASE_INSENSITIVE_ORDER);
         options.add(0,"My teams");
-        menu("Favourite teams · choose a league",options.toArray(new String[0]),index->{
+        page("Favourite teams · choose a league",options.toArray(new String[0]),index->{
             if(index==0){
                 Set<String> local=set("teams");
                 List<String> names=new ArrayList<>();
                 for(String club:playerClubs().keySet())names.add(club+"  ·  Tivaro");
                 names.addAll(local);
                 if(names.isEmpty()){toast("Choose a league to follow teams");return;}
-                menu("My teams",names.toArray(new String[0]),i->{
+                page("My teams",names.toArray(new String[0]),i->{
                     if(i<names.size()-local.size())launch("@scores");
                     else multiple("Teams added in Home","teams",local.toArray(new String[0]),false);
                 });
                 return;
             }
             String league=options.get(index),id=leagues.get(league),route=paths().get(league);
-            toast("Loading "+league);
+            AlertDialog loading=waiting("Loading "+league+"…");
             io.execute(()->{
                 Set<String> names=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
                 try{
@@ -897,6 +907,8 @@ public class Home extends Activity {
                 if(names.isEmpty())names.addAll(set(key));
                 else prefs.edit().putStringSet(key,new HashSet<>(names)).apply();
                 handler.post(()->{
+                    if(!loading.isShowing()||isDestroyed())return;
+                    loading.dismiss();
                     if(!active)return;
                     if(names.isEmpty()){toast("No roster available for "+league);return;}
                     Set<String> fromPlayer=new HashSet<>(playerClubs().keySet());
@@ -994,21 +1006,23 @@ public class Home extends Activity {
         String suggested=shared==null?"":shared.getString("server","");
         if(shared!=null&&shared.getBoolean("locked"))toast("Tivaro parental lock prevents sharing");
         if(!suggested.isEmpty()){
-            menu("Jellyfin",new String[]{"Use Tivaro session · "+suggested,"Connect manually","Disconnect"},i->{
+            page("Jellyfin",new String[]{"Use Tivaro session · "+suggested,"Connect manually","Disconnect"},i->{
                 if(i==1){login(suggested);return;}
                 prefs.edit().putBoolean("usePlayer",i==0).remove("server").remove("user").remove("token").apply();
                 cache.evictAll();slides.clear();rows.clear();render();refresh();
             });
         }else if(!pref("server").isEmpty())login(pref("server"));
         else{
-            toast("Looking for Jellyfin servers…");
+            AlertDialog loading=waiting("Looking for Jellyfin servers…");
             io.execute(()->{
                 Map<String,String> servers=Discovery.find();
                 handler.post(()->{
+                    if(!loading.isShowing()||isDestroyed())return;
+                    loading.dismiss();
                     if(!active)return;
                     if(servers.isEmpty()){toast("No servers found. Enter your server address.");login("");return;}
                     servers.put("","Enter address manually");
-                    menu("Choose a Jellyfin server",servers.values().toArray(new String[0]),i->login(new ArrayList<>(servers.keySet()).get(i)));
+                    page("Choose a Jellyfin server",servers.values().toArray(new String[0]),i->login(new ArrayList<>(servers.keySet()).get(i)));
                 });
             });
         }
@@ -1017,26 +1031,35 @@ public class Home extends Activity {
         LinearLayout form=line(true);
         EditText server=input(form,"https://jellyfin.example.org"),user=input(form,"Username"),password=input(form,"Password");
         server.setText(suggested);password.setInputType(129);
-        new AlertDialog.Builder(this).setTitle("Jellyfin  ·  Use HTTPS for secure sign-in").setView(form)
+        AlertDialog formDialog=new AlertDialog.Builder(this).setTitle("Jellyfin  ·  Use HTTPS for secure sign-in").setView(form)
         .setNegativeButton("Cancel",null).setNeutralButton("Disconnect",(d,n)->{
             prefs.edit().putBoolean("usePlayer",false).remove("server").remove("token").remove("user").apply();cache.evictAll();slides.clear();rows.clear();render();refresh();
-        }).setPositiveButton("Connect",(d,n)->{
+        }).setPositiveButton("Connect",null).show();
+        formDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String base=server.getText().toString().trim().replaceAll("/+$","");
             String login=user.getText().toString(),pass=password.getText().toString();
             if(!base.startsWith("https://")&&!base.startsWith("http://")){toast("Include https:// or http://");return;}
-            Runnable auth=()->io.execute(()->{
+            Runnable auth=()->{
+                formDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                io.execute(()->{
                 try{
                     JSONObject result=json(base+"/Users/AuthenticateByName","",new JSONObject().put("Username",login).put("Pw",pass));
                     String token=result.getString("AccessToken"),id=result.getJSONObject("User").getString("Id");
                     handler.post(()->{
-                        if(isDestroyed())return;
+                        if(isDestroyed()||!formDialog.isShowing())return;
+                        formDialog.dismiss();
                         prefs.edit().putBoolean("usePlayer",false).putString("token",token).putString("user",id).putString("server",base).apply();
                         cache.evictAll();toast("Jellyfin connected");refresh();
                     });
-                }catch(Exception e){handler.post(()->toast("Check Jellyfin URL and sign-in details"));}
-            });
+                }catch(Exception e){handler.post(()->{
+                    if(!formDialog.isShowing())return;
+                    formDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    toast("Check Jellyfin URL and sign-in details");
+                });}
+                });
+            };
             if(base.startsWith("http://"))new AlertDialog.Builder(this).setMessage("HTTP sends your password and session token unencrypted. Continue only on a trusted network.").setPositiveButton("Continue",(x,y)->auth.run()).setNegativeButton("Cancel",null).show();
             else auth.run();
-        }).show();
+        });
     }
 }

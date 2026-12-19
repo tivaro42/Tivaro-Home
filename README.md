@@ -1,8 +1,10 @@
-# Tivaro Home 1.3.0
+# Tivaro Home 1.3.1
 
 Android TV launcher for Android 8.0 and newer. Install over an earlier signed release to retain settings. An old debug build requires uninstalling first, which clears preferences. Some Shield firmware versions restrict the default Home app. Keep the system launcher installed.
 
 ## Using Home
+
+- Press Back to return one level in Settings. The parent list keeps your selected row.
 
 - Select the hero and press Left or Right to browse Jellyfin. Select again to resume. Ratings and estimated finish times depend on server metadata. The carousel pauses while focused.
 - In Favourite apps, use + to pin apps or shortcuts. Hold Select to open, move or remove a pin.
@@ -30,6 +32,6 @@ If no manual session or explicit disconnect was saved, Home uses a shared Jellyf
 
 Use Gradle 8.9, JDK 17 or 21, SDK 35 and Android Build Tools 35.0.0. Run gradle assembleRelease and sign the unsigned APK with the existing release key kept outside this repository. The signed release must have a higher versionCode than the previous version.
 
-The release workflow publishes a pre-signed TivaroHome.apk and update.json from a release-assets/vX.Y.Z branch with release-notes.md. The manifest includes versionName, versionCode, sha256, apkUrl and releaseNotes. The app checks the latest GitHub release on resume at most once a day or manually in Settings → Updates. Android requires installation consent.
+The release workflow publishes a pre-signed TivaroHome.apk and update.json from a release-assets/vX.Y.Z branch with release-notes.md. The manifest includes versionName, versionCode, sha256, apkUrl and releaseNotes. Automatic checks are on by default. Home checks when opened or resumed and while visible, once every 24 hours after a successful check. Failed checks retry after 15 minutes while active. Use Settings → Updates to check immediately or turn off daily checks. The prompt offers Later or Download and install. Android requires installation consent.
 
 The Java probes in tests cover fixture selection, Jellyfin LAN discovery and playback URL handling. Device checks still needed include D-pad focus, profile images, account matching, stream decoding and playback progress.

@@ -18,18 +18,20 @@ public class Updates extends BroadcastReceiver {
 
     static void settings(Home h){
         boolean auto=h.prefs.getBoolean("automatic",true);
-        h.menu("Tivaro Home "+current(h).versionName,new String[]{"Check for updates","Daily checks · "+(auto?"On":"Off")},n->{
+        AlertDialog dialog=new AlertDialog.Builder(h).setTitle("Tivaro Home "+current(h).versionName)
+            .setItems(new String[]{"Check for updates","Daily checks · "+(auto?"On":"Off")},null).show();
+        dialog.getListView().setOnItemClickListener((parent,view,n,id)->{
             if(n==0)check(h,true);
             else {
                 h.prefs.edit().putBoolean("automatic",!auto).apply();
-                settings(h);
+                dialog.dismiss();settings(h);
             }
         });
     }
 
     static void daily(Home h){
-        long elapsed=System.currentTimeMillis()-h.prefs.getLong("checked",0);
-        if(h.prefs.getBoolean("automatic",true)&&(elapsed<0||elapsed>=86400000L))check(h,false);
+        if(h.prefs.getBoolean("automatic",true)&&UpdateTiming.due(System.currentTimeMillis(),
+            h.prefs.getLong("checked",0),h.prefs.getLong("failedCheck",0)))check(h,false);
     }
 
     private static PackageInfo current(Context c){
@@ -40,7 +42,7 @@ public class Updates extends BroadcastReceiver {
     private static void check(Home h,boolean manual){
         if(busy){if(manual)h.toast("Update check already running");return;}
         busy=true;
-        h.prefs.edit().putLong("checked",System.currentTimeMillis()).apply();
+
         h.io.execute(()->{
             try{
                 JSONObject release=Feeds.json(ROOT+"latest/download/update.json",null,null);
@@ -49,7 +51,9 @@ public class Updates extends BroadcastReceiver {
                 if(!version.matches("[0-9]+[.][0-9]+[.][0-9]+"))throw new IOException();
                 h.handler.post(()->{
                     busy=false;
-                    if(!h.active)return;
+                    if(!h.active||h.isFinishing()||h.isDestroyed())return;
+                    if(!manual&&!h.prefs.getBoolean("automatic",true))return;
+                    h.prefs.edit().putLong("checked",System.currentTimeMillis()).remove("failedCheck").apply();
                     if(code<=current(h).versionCode){if(manual)h.toast("You're up to date");return;}
                     new AlertDialog.Builder(h).setTitle("Tivaro Home "+version)
                         .setMessage(release.optString("releaseNotes"))
@@ -61,7 +65,9 @@ public class Updates extends BroadcastReceiver {
                             }else download(h,version,code,release.optString("sha256"));
                         }).show();
                 });
-            }catch(Exception e){h.handler.post(()->{busy=false;if(manual)h.toast("Could not check GitHub for updates");});}
+            }catch(Exception e){h.handler.post(()->{busy=false;
+                h.prefs.edit().putLong("failedCheck",System.currentTimeMillis()).apply();
+                if(manual&&h.active)h.toast("Could not check GitHub for updates");});}
         });
     }
 
