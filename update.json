@@ -1,0 +1,7 @@
+{
+  "versionCode": 4,
+  "versionName": "1.2.0",
+  "apkUrl": "https://github.com/tivaro42/Tivaro-Home/releases/download/v1.2.0/TivaroHome.apk",
+  "sha256": "2d7be067aba58c97eee7b8cd441b97403a5767f16fb273b4d4b5645b3b9b4f34",
+  "releaseNotes": "Jellyfin playback fallback, carousel controls, row ordering, league rosters and pitch cards. Automatic Tivaro sharing requires the separate companion player."
+}
