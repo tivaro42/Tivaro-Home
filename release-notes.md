@@ -1,0 +1,1 @@
+Home preloads nearby hero images and aligns title artwork with the text below. Smaller cards leave more room for the next row. Back hides playback controls before closing the movie. Update Tivaro Player to 1.1.105 for Jellyfin audio switching and the same Back behaviour.
