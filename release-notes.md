@@ -1,0 +1,1 @@
+League and favourite team cards now appear in kickoff order. Choose Home app opens Android settings when already selected. Shield fallback responds faster, though Android TV may still appear briefly. Update Tivaro Player to 1.1.104 and open it once to share favourites automatically.

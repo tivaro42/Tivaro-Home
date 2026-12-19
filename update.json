@@ -1,0 +1,7 @@
+{
+  "versionCode": 7,
+  "versionName": "1.3.2",
+  "apkUrl": "https://github.com/tivaro42/Tivaro-Home/releases/download/v1.3.2/TivaroHome.apk",
+  "sha256": "1acb91a9566bb570ffc11e835eb1f250dccefb03efb3b3487d367e791d9f4ba4",
+  "releaseNotes": "League and favourite team cards now appear in kickoff order. Choose Home app opens Android settings when already selected. Shield fallback responds faster, though Android TV may still appear briefly. Update Tivaro Player to 1.1.104 and open it once to share favourites automatically."
+}
