@@ -10,7 +10,7 @@ Android TV launcher for Android 8.0 and newer. Install over an earlier signed re
 - In Favourite apps, use + to pin apps or shortcuts. Hold Select to open, move or remove a pin.
 - In Settings → Visible rows, choose a row to move it up, down or to the top, or to hide or show it. Empty feeds are skipped.
 - In Settings → Favourite teams, choose any available league to load its roster. My teams shows local and player favourites. Teams marked Tivaro are managed in the player. Roster coverage and match data depend on each sports provider.
-- Select the account circle for Google sign-in or the device account chooser. A photo appears when Google or the matching player account provides one. With the companion installed, Sign in with Google uses the registered player client. Choose device account supplies a name only. Google sign-in without the companion requires an Android OAuth registration for the Home package and signing certificate.
+- Select the account circle for Google sign-in or the device account chooser. A photo appears when Google or the matching player account provides one. with Player 1.1.104 installed, Sign in with Google uses the registered player client. Choose device account supplies a name only. Google sign-in without the companion requires an Android OAuth registration for the Home package and signing certificate.
 
 ## Shield Home button
 
@@ -22,7 +22,7 @@ League and favourite team cards appear in kickoff order, earliest first, with un
 
 ## Player integration
 
-Use the separate Tivaro 1.1.103-home3 build on the same TV. It shares visible favourite channels from selected live playlists without requiring the preview-channel switch. The signed companion provides current guide entries, leagues, rosters, club badges, favourite teams and Jellyfin settings. The public stock player only offers Android TV preview channels. Local settings remain available without the companion.
+Use Tivaro Player 1.1.104 or later on the same TV. It shares visible favourite channels from selected live playlists without requiring the preview-channel switch. The signed companion provides current guide entries, leagues, rosters, club badges, favourite teams and Jellyfin settings. Player 1.1.103 only offers Android TV preview channels. Local settings remain available without the companion.
 
 Both apps check package signatures. Parental lock blocks the companion feed. The selected Google account is matched against the signed-in player when it reports an email. Home reads settings from the local player, including data already synced by that player. Home does not independently download cloud backups.
 
