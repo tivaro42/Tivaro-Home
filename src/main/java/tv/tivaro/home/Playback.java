@@ -94,6 +94,13 @@ public class Playback extends Activity {
             if(player!=null)actions.get(n).run();
         }).show();
     }
+    @Override public void onBackPressed(){
+        if(view.isControllerFullyVisible()||bar.getVisibility()==View.VISIBLE){
+            view.requestFocus();
+            view.hideController();
+            bar.setVisibility(View.GONE);
+        }else super.onBackPressed();
+    }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         if(e.getKeyCode()==KeyEvent.KEYCODE_DPAD_UP&&e.getAction()==KeyEvent.ACTION_DOWN&&!bar.hasFocus()){
             bar.setVisibility(View.VISIBLE);bar.getChildAt(1).requestFocus();return true;

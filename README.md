@@ -1,4 +1,4 @@
-# Tivaro Home 1.3.2
+# Tivaro Home 1.3.3
 
 Android TV launcher for Android 8.0 and newer. Install over an earlier signed release to retain settings. An old debug build requires uninstalling first, which clears preferences. Some Shield firmware versions restrict the default Home app. Keep the system launcher installed.
 

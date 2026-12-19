@@ -339,12 +339,12 @@ public class Home extends Activity {
             title.setAutoSizeTextTypeUniformWithConfiguration(dp(11),dp(26),1,android.util.TypedValue.COMPLEX_UNIT_PX);
             FrameLayout titleArea=new FrameLayout(this);
             titleArt=new ImageView(this);titleArt.setScaleType(ImageView.ScaleType.FIT_START);
-            titleArt.setAdjustViewBounds(true);
+            titleArt.setAdjustViewBounds(false);
             titleArea.addView(title);titleArea.addView(titleArt);
             subtitle=label("",14,0xffd0dce3);
-            h.addView(kicker,-1,dp(24));h.addView(titleArea,-1,dp(72));h.addView(subtitle,-1,dp(26));
+            h.addView(kicker,-1,dp(21));h.addView(titleArea,-1,dp(65));h.addView(subtitle,-1,dp(23));
             metadata=label("",13,0xffe7edf5);h.addView(metadata,-1,dp(21));
-            dots=line(false);h.addView(dots,-1,dp(22));
+            dots=line(false);h.addView(dots,-1,dp(18));
             hero=h;h.setFocusable(true);h.setOnClickListener(v->openSlide());
             h.setPivotX(0);h.setAlpha(.90f);
             h.setOnFocusChangeListener((v,on)->{
@@ -360,7 +360,7 @@ public class Home extends Activity {
                 }
                 return true;
             });
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(443),dp(166));lp.setMargins(dp(34),dp(9),0,dp(15));body.addView(h,lp);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(443),dp(149));lp.setMargins(dp(34),dp(4),0,dp(6));body.addView(h,lp);
             showSlide();
 
         }
@@ -393,14 +393,20 @@ public class Home extends Activity {
         }
         title.setText(i.title);subtitle.setText("▶    "+i.detail+"    ·    "+Math.round(100*i.progress)+"% watched");
         hero.setContentDescription(i.title+" "+i.detail+" "+metadata.getText());
-        image(backdrop,i,true);
-        if(!i.logo.isEmpty())image(titleArt,new Item(i.title,"",i.logo,"","jelly"),true);
+        title.setVisibility(i.logo.isEmpty()?View.VISIBLE:View.INVISIBLE);
+        heroImage(i.logo,true,true);
+        heroImage(i.image,false,true);
+        for(int step:new int[]{1,-1}){
+            Item neighbour=slides.get(Math.floorMod(slide+step,slides.size()));
+            heroImage(neighbour.logo,true,false);
+            heroImage(neighbour.image,false,false);
+        }
     }
     void openSlide(){if(slides.isEmpty())launch("@live");else open(slides.get(slide));}
     LinearLayout rail(LinearLayout parent,String name){
         TextView heading=label(name,16,0xffeef4f8);
         heading.setTypeface(Typeface.create("sans-serif-medium",0));
-        heading.setPadding(dp(48),0,0,0);parent.addView(heading,-1,dp(25));
+        heading.setPadding(dp(48),0,0,0);parent.addView(heading,-1,dp(22));
         HorizontalScrollView sc=new HorizontalScrollView(this){
             protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect){
                 Rect padded=new Rect(rect);
@@ -409,7 +415,7 @@ public class Home extends Activity {
             }
         };
         sc.setClipToPadding(false);sc.setPadding(dp(30),0,dp(30),0);sc.setHorizontalScrollBarEnabled(false);
-        LinearLayout l=line(false);l.setPadding(dp(12),dp(5),dp(12),dp(12));
+        LinearLayout l=line(false);l.setPadding(dp(12),dp(3),dp(12),dp(5));
         sc.addView(l);parent.addView(sc,-1,-2);return l;
     }
     FrameLayout tile(LinearLayout rail,int w,int h,Runnable action,int colour){
@@ -427,13 +433,13 @@ public class Home extends Activity {
         return apps.containsKey(id)?apps.get(id).loadLabel(getPackageManager()).toString():id;
     }
     View app(LinearLayout rail,String id,boolean pin){
-        FrameLayout v=tile(rail,133,75,()->{if(id.equals("+"))add();else launch(id);},
+        FrameLayout v=tile(rail,116,65,()->{if(id.equals("+"))add();else launch(id);},
             id.equals("@live")?0xff107a70:id.equals("@scores")?0xff444092:0xff273446);
         Drawable banner=apps.containsKey(id)?apps.get(id).activityInfo.loadBanner(getPackageManager()):null;
         if(banner!=null){
             ImageView b=new ImageView(this);b.setImageDrawable(banner);b.setScaleType(ImageView.ScaleType.CENTER_CROP);
             b.setBackground(panel(Color.BLACK,7));b.setClipToOutline(true);
-            v.addView(b,new FrameLayout.LayoutParams(dp(129),dp(71),Gravity.CENTER));
+            v.addView(b,new FrameLayout.LayoutParams(dp(112),dp(61),Gravity.CENTER));
         }else{
             TextView t=label(name(id),id.equals("+")?29:15,Color.WHITE);t.setGravity(Gravity.CENTER);
             t.setTypeface(Typeface.DEFAULT_BOLD);
@@ -558,14 +564,75 @@ public class Home extends Activity {
             start(i);
         }catch(Exception e){toast("Invalid programme link");}
     }
-    void image(ImageView target,Item item,boolean large){
+    final ExecutorService heroLoads=Executors.newFixedThreadPool(3);
+    final Set<String> pendingHero=new HashSet<>();
+    final Set<String> missingLogos=new HashSet<>();
+    int artSession;
+    void clearArt(){
+        artSession++;
+        pendingHero.clear();
+        missingLogos.clear();
+        cache.evictAll();
+    }
+    static Bitmap trimLogo(Bitmap source){
+        if(source==null||!source.hasAlpha())return source;
+        int w=source.getWidth(),h=source.getHeight(),left=w,right=-1,top=h,bottom=-1;
+        int[] row=new int[w];
+        for(int y=0;y<h;y++){
+            source.getPixels(row,0,w,0,y,w,1);
+            for(int x=0;x<w;x++)if((row[x]>>>24)>8){
+                left=Math.min(left,x);right=Math.max(right,x);
+                top=Math.min(top,y);bottom=y;
+            }
+        }
+        return right<0?null:Bitmap.createBitmap(source,left,top,right-left+1,bottom-top+1);
+    }
+    void displayHero(String key,boolean logo,Bitmap bitmap){
+        ImageView target=logo?titleArt:backdrop;
+        if(!key.equals(target.getTag()))return;
+        if(logo)title.setVisibility(bitmap==null?View.VISIBLE:View.INVISIBLE);
+        target.setImageBitmap(bitmap);
+        target.setVisibility(bitmap==null?View.GONE:View.VISIBLE);
+    }
+    void heroImage(String url,boolean logo,boolean current){
+        String key=url+(logo?"#logo":"#large");
+        ImageView target=logo?titleArt:backdrop;
+        if(current)target.setTag(key);
+        Bitmap ready=cache.get(key);
+        if(ready!=null||missingLogos.contains(key)||!url.startsWith(media("server")+"/Items/")){
+            if(current)displayHero(key,logo,ready);
+            return;
+        }
+        if(current)target.setImageDrawable(null);
+        if(!pendingHero.add(key))return;
+        int session=artSession;
+        String token=media("token");
+        heroLoads.execute(()->{
+            Bitmap result=null;
+            try{
+                HttpURLConnection http=connect(url,token);
+                try(InputStream in=http.getInputStream()){
+                    Bitmap decoded=BitmapFactory.decodeStream(in);
+                    result=logo?trimLogo(decoded):decoded;
+                }finally{http.disconnect();}
+            }catch(Exception ignored){}
+            Bitmap loaded=result;
+            handler.post(()->{
+                if(session!=artSession||isDestroyed())return;
+                pendingHero.remove(key);
+                if(loaded!=null)cache.put(key,loaded);
+                else if(logo)missingLogos.add(key);
+                displayHero(key,logo,loaded);
+            });
+        });
+    }
+    void image(ImageView target,Item item){
         String url=item.image;
         if(url.isEmpty())return;
-        String key=url+(large?"#large":"#small");
-        if(large&&!key.equals(target.getTag()))target.setImageDrawable(null);
+        String key=url+"#small";
         target.setTag(key);
         Bitmap cached=cache.get(key);
-        if(cached!=null){if(target==titleArt)title.setVisibility(View.INVISIBLE);target.setImageBitmap(cached);target.setVisibility(View.VISIBLE);return;}
+        if(cached!=null){target.setImageBitmap(cached);target.setVisibility(View.VISIBLE);return;}
         String token=item.owner.equals("jelly")?media("token"):null;
         if(token!=null&&!url.startsWith(media("server")+"/Items/"))return;
         art.execute(()->{
@@ -575,14 +642,14 @@ public class Home extends Activity {
                 if(url.startsWith("https://")||url.startsWith("http://"))http=connect(url,token);
                 else if(!"content".equals(uri.getScheme())&&!"android.resource".equals(uri.getScheme()))return;
                 BitmapFactory.Options opts=new BitmapFactory.Options();
-                opts.inSampleSize=large?1:token==null?1:4;
+                opts.inSampleSize=token==null?1:4;
                 try(InputStream in=http==null?getContentResolver().openInputStream(uri):http.getInputStream()){
                     Bitmap b=BitmapFactory.decodeStream(in,null,opts);
                     if(b==null)return;
                     cache.put(key,b);
                     handler.post(()->{
                         if(key.equals(target.getTag())){
-                            if(target==titleArt)title.setVisibility(View.INVISIBLE);
+
                             target.setVisibility(View.VISIBLE);target.setAlpha(0f);target.setImageBitmap(b);target.animate().alpha(1).setDuration(450);
                         }
                     });
@@ -597,15 +664,15 @@ public class Home extends Activity {
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(size),dp(size),gravity);
         pos.setMargins(dp(margin),dp(margin),dp(margin),dp(margin));
         parent.addView(badge,pos);
-        image(badge,new Item("","",url,"","badge"),false);
+        image(badge,new Item("","",url,"","badge"));
     }
     void matchCard(FrameLayout surface,Item item){
         ImageView pitch=new ImageView(this);
         pitch.setScaleType(ImageView.ScaleType.CENTER_CROP);
         pitch.setImageResource(R.drawable.match_centre_pitch);
         surface.addView(pitch);
-        badge(surface,item.homeBadge,82,Gravity.CENTER_VERTICAL|Gravity.LEFT,7);
-        badge(surface,item.awayBadge,82,Gravity.CENTER_VERTICAL|Gravity.RIGHT,7);
+        badge(surface,item.homeBadge,70,Gravity.CENTER_VERTICAL|Gravity.LEFT,7);
+        badge(surface,item.awayBadge,70,Gravity.CENTER_VERTICAL|Gravity.RIGHT,7);
         View scrim=new View(this);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x66000000,0x26000000,0xea000000}));
         surface.addView(scrim);
@@ -624,7 +691,7 @@ public class Home extends Activity {
         long mins=Math.max(0,(item.time-System.currentTimeMillis())/60000);
         String countdown=mins>=1440?mins/1440+"d "+(mins/60)%24+"h":mins>=60?mins/60+"h "+mins%60+"m":mins+"m";
         String state=item.live?item.detail:item.finished?"FULL TIME":item.time>0?"In "+countdown:"UPCOMING";
-        TextView status=label(state,10,item.live?mint:Color.WHITE);status.setMaxWidth(dp(153));
+        TextView status=label(state,10,item.live?mint:Color.WHITE);status.setMaxWidth(dp(132));
         status.setBackground(panel(0xc9000000,5));status.setPadding(dp(6),0,dp(6),0);
         status.setTypeface(Typeface.DEFAULT_BOLD);
         FrameLayout.LayoutParams pill=new FrameLayout.LayoutParams(-2,dp(19),Gravity.TOP|Gravity.RIGHT);
@@ -671,7 +738,7 @@ public class Home extends Activity {
 
                     if(drawer&&!matches(item.title+" "+item.detail+" "+Arrays.toString(item.teams)))continue;
                     if(l==null)l=rail(shelves,name);
-                    FrameLayout box=tile(l,199,111,()->open(item),item.teams==null?0xff202e40:0xff17373e);
+                    FrameLayout box=tile(l,172,96,()->open(item),item.teams==null?0xff202e40:0xff17373e);
                     box.setTag(name+item.action+(item.teams==null?item.title:Arrays.toString(item.teams)));
                     FrameLayout surface=new FrameLayout(this);
                     surface.setBackground(panel(0xff202e40,7));surface.setClipToOutline(true);
@@ -697,7 +764,7 @@ public class Home extends Activity {
                     }
                     if(!item.image.isEmpty()){
                         ImageView img=new ImageView(this);img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        surface.addView(img);image(img,item,false);
+                        surface.addView(img);image(img,item);
                     }
                     LinearLayout info=line(true);info.setGravity(Gravity.BOTTOM);
                     info.setPadding(dp(11),0,dp(11),dp(9));
@@ -708,7 +775,7 @@ public class Home extends Activity {
                     surface.addView(info);
                     if(item.progress>0){
                         View progress=new View(this);progress.setBackgroundColor(mint);
-                        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp((int)(173*Math.min(1,item.progress))),dp(2),Gravity.BOTTOM);
+                        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp((int)(146*Math.min(1,item.progress))),dp(2),Gravity.BOTTOM);
                         lp.setMargins(dp(11),0,0,dp(5));surface.addView(progress,lp);
                     }
                 }
@@ -776,7 +843,7 @@ public class Home extends Activity {
                 if(mismatch&&!warnedAccount){toast("Select the same Google account in Tivaro to sync");warnedAccount=true;}
                 extraGames.clear();
                 if(!linked||data.getBoolean("locked")||data.containsKey("favourites"))playerTeams.clear();
-                slides.clear();slides.addAll(resume);showSlide();
+                missingLogos.clear();slides.clear();slides.addAll(resume);showSlide();
                 rows.clear();rows.putAll(next);combineTeams();drawRows();
                 loadExtras(version);
                 if(data!=null){
@@ -840,7 +907,7 @@ public class Home extends Activity {
     };
     protected void onResume(){super.onResume();active=true;promptHome();scan();poll.run();handler.postDelayed(rotate,9000);}
     protected void onPause(){active=false;handler.removeCallbacks(poll);handler.removeCallbacks(rotate);super.onPause();}
-    protected void onDestroy(){generation++;io.shutdownNow();art.shutdownNow();super.onDestroy();}
+    protected void onDestroy(){generation++;io.shutdownNow();art.shutdownNow();heroLoads.shutdownNow();super.onDestroy();}
     protected void onNewIntent(Intent i){super.onNewIntent(i);if(Intent.ACTION_MAIN.equals(i.getAction())){
             if(drawer||scroll==null){drawer=false;render();return;}
             if(appRail!=null&&appRail.getChildCount()>0&&order().get(0).equals(APPS))appRail.getChildAt(0).requestFocus();
@@ -980,12 +1047,12 @@ public class Home extends Activity {
         photo.setTag(R.id.avatar_url,url);
         photo.setContentDescription(url.isEmpty()?null:"Google profile");
         photo.setVisibility(View.GONE);photo.setImageDrawable(null);photo.setTag(null);
-        if(url.startsWith("https://"))image(photo,new Item("","",url,"","avatar"),false);
+        if(url.startsWith("https://"))image(photo,new Item("","",url,"","avatar"));
     }
     void selected(String account,String url){
         prefs.edit().putBoolean("signedOut",account.isEmpty()).putString("account",account).putString("photo",url).apply();
         warnedAccount=false;shared=null;playerTeams.clear();slides.clear();rows.clear();
-        cache.evictAll();updatePhoto();showSlide();drawRows();refresh();
+        clearArt();updatePhoto();showSlide();drawRows();refresh();
     }
     String initial(){return pref("account").isEmpty()?"●":pref("account").substring(0,1).toUpperCase(Locale.ROOT);}
     void account(){
@@ -1046,7 +1113,7 @@ public class Home extends Activity {
             page("Jellyfin",new String[]{"Use Tivaro session · "+suggested,"Connect manually","Disconnect"},i->{
                 if(i==1){login(suggested);return;}
                 prefs.edit().putBoolean("usePlayer",i==0).remove("server").remove("user").remove("token").apply();
-                cache.evictAll();slides.clear();rows.clear();render();refresh();
+                clearArt();slides.clear();rows.clear();render();refresh();
             });
         }else if(!pref("server").isEmpty())login(pref("server"));
         else{
@@ -1070,7 +1137,7 @@ public class Home extends Activity {
         server.setText(suggested);password.setInputType(129);
         AlertDialog formDialog=new AlertDialog.Builder(this).setTitle("Jellyfin  ·  Use HTTPS for secure sign-in").setView(form)
         .setNegativeButton("Cancel",null).setNeutralButton("Disconnect",(d,n)->{
-            prefs.edit().putBoolean("usePlayer",false).remove("server").remove("token").remove("user").apply();cache.evictAll();slides.clear();rows.clear();render();refresh();
+            prefs.edit().putBoolean("usePlayer",false).remove("server").remove("token").remove("user").apply();clearArt();slides.clear();rows.clear();render();refresh();
         }).setPositiveButton("Connect",null).show();
         formDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String base=server.getText().toString().trim().replaceAll("/+$","");
@@ -1086,7 +1153,7 @@ public class Home extends Activity {
                         if(isDestroyed()||!formDialog.isShowing())return;
                         formDialog.dismiss();
                         prefs.edit().putBoolean("usePlayer",false).putString("token",token).putString("user",id).putString("server",base).apply();
-                        cache.evictAll();toast("Jellyfin connected");refresh();
+                        clearArt();toast("Jellyfin connected");refresh();
                     });
                 }catch(Exception e){handler.post(()->{
                     if(!formDialog.isShowing())return;
