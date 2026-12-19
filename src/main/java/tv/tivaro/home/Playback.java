@@ -2,6 +2,12 @@ package tv.tivaro.home;
 
 import android.app.*;
 import android.os.Bundle;
+import android.view.*;
+import android.widget.*;
+import android.graphics.Color;
+import androidx.media3.common.TrackSelectionOverride;
+import java.util.ArrayList;
+import java.util.Locale;
 import android.net.Uri;
 
 import androidx.media3.common.*;
@@ -23,21 +29,95 @@ public class Playback extends Activity {
     private long position;
     private int generation;
     private boolean reported;
+    private LinearLayout loading,bar;
+    private TextView status;
+    private String language;
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private TextView label(String text,int size){
+        TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(Color.WHITE);
+        v.setGravity(Gravity.CENTER_VERTICAL);return v;
+    }
+    private void controls(){
+        String name=getIntent().getStringExtra("title");
+        language=getIntent().getStringExtra("language");
+        if(language==null||language.isEmpty())language=getResources().getConfiguration().getLocales().get(0).getLanguage();
+        FrameLayout root=new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);root.addView(view);
+        bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(0xc0000000);
+        bar.setPadding(dp(24),dp(6),dp(24),dp(6));
+        TextView title=label(name,18);title.setMaxLines(2);
+        bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        Button tracks=new Button(this);tracks.setText("Audio & subtitles");
+        tracks.setOnClickListener(v->chooseTracks());bar.addView(tracks);
+        root.addView(bar,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+        loading=new LinearLayout(this);loading.setGravity(Gravity.CENTER);
+        loading.setOrientation(LinearLayout.VERTICAL);loading.setBackgroundColor(0xc9000000);
+        loading.addView(new ProgressBar(this),dp(46),dp(46));
+        TextView movie=label(name,21);movie.setGravity(Gravity.CENTER);movie.setPadding(dp(36),dp(18),dp(36),dp(6));
+        loading.addView(movie);status=label("Opening Jellyfin…",15);status.setTextColor(0xff88f3d7);loading.addView(status);
+        root.addView(loading);
+        view.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);
+        view.setShowSubtitleButton(true);
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)visibility->{
+            if(!bar.hasFocus())bar.setVisibility(visibility);
+        });
+        tracks.setOnFocusChangeListener((v,on)->{if(on)view.showController();else if(!view.isControllerFullyVisible())bar.setVisibility(View.GONE);});
+        setContentView(root);view.requestFocus();
+    }
+    private void chooseTracks(){
+        if(player==null)return;
+        ArrayList<String> labels=new ArrayList<>();
+        ArrayList<Runnable> actions=new ArrayList<>();
+        for(int type:new int[]{C.TRACK_TYPE_AUDIO,C.TRACK_TYPE_TEXT}){
+            boolean text=type==C.TRACK_TYPE_TEXT;
+            labels.add(text?"Subtitles · Off":"Audio · App language ("+language+")");
+            actions.add(()->{
+                TrackSelectionParameters.Builder b=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,text);
+                if(!text)b.setPreferredAudioLanguage(language);
+                player.setTrackSelectionParameters(b.build());
+            });
+            for(Tracks.Group group:player.getCurrentTracks().getGroups()){
+                if(group.getType()!=type)continue;
+                for(int n=0;n<group.length;n++){
+                    if(!group.isTrackSupported(n))continue;
+                    int index=n;
+                    Format f=group.getTrackFormat(n);
+                    String lang=f.language==null?"":Locale.forLanguageTag(f.language).getDisplayLanguage();
+                    String label=f.label!=null?f.label:lang.isEmpty()?"Track "+(index+1):lang;
+                    labels.add((group.isTrackSelected(n)?"✓  ":"")+(text?"Subtitles · ":"Audio · ")+label);
+                    actions.add(()->player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                        .setTrackTypeDisabled(type,false).setOverrideForType(new TrackSelectionOverride(group.getMediaTrackGroup(),index)).build()));
+                }
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("Audio & subtitles").setItems(labels.toArray(new String[0]),(d,n)->{
+            if(player!=null)actions.get(n).run();
+        }).show();
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent e){
+        if(e.getKeyCode()==KeyEvent.KEYCODE_DPAD_UP&&e.getAction()==KeyEvent.ACTION_DOWN&&!bar.hasFocus()){
+            bar.setVisibility(View.VISIBLE);bar.getChildAt(1).requestFocus();return true;
+        }
+        if(e.getKeyCode()==KeyEvent.KEYCODE_DPAD_DOWN&&bar.hasFocus()&&e.getAction()==KeyEvent.ACTION_DOWN){
+            view.requestFocus();view.showController();return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
 
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
         id=getIntent().getStringExtra("id");
         position=saved==null?getIntent().getIntExtra("position",0):saved.getLong("position");
         view=new PlayerView(this);
-        view.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
-        setContentView(view);
-        view.requestFocus();
+        controls();
     }
     @Override protected void onStart(){
         super.onStart();
         prepare(false);
     }
     void prepare(boolean force){
+        loading.setVisibility(View.VISIBLE);
+        status.setText(force?"Preparing a compatible stream…":"Opening Jellyfin…");
         int run=++generation;
         io.execute(()->{
             try{
@@ -72,6 +152,8 @@ public class Playback extends Activity {
                     if(run!=generation)return;
                     session=info.optString("PlaySessionId");source=stream.source;base=server;token=key;
                     player=new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(new OkHttpDataSource.Factory(client))).build();
+                    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                        .setPreferredAudioLanguage(language).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
                     view.setPlayer(player);
                     player.addListener(new Player.Listener(){
                         public void onIsPlayingChanged(boolean playing){
@@ -80,7 +162,10 @@ public class Playback extends Activity {
                             else if(reported)report("/Progress",!playing);
                         }
                         public void onPlaybackStateChanged(int state){
-                            if(state==Player.STATE_ENDED&&run==generation)finish();
+                            if(run!=generation)return;
+                            if(state==Player.STATE_READY)loading.setVisibility(View.GONE);
+                            if(state==Player.STATE_BUFFERING){status.setText("Buffering…");loading.setVisibility(View.VISIBLE);}
+                            if(state==Player.STATE_ENDED)finish();
                         }
                         public void onPlayerError(PlaybackException error){
                             if(run!=generation)return;
@@ -89,6 +174,7 @@ public class Playback extends Activity {
                         }
                     });
                     MediaItem.Builder item=new MediaItem.Builder().setUri(stream.url.toString());
+                    item.setMediaMetadata(new MediaMetadata.Builder().setTitle(getIntent().getStringExtra("title")).build());
                     if(!direct)item.setMimeType(MimeTypes.APPLICATION_M3U8);
                     player.setMediaItem(item.build(),position);
                     player.prepare();player.play();

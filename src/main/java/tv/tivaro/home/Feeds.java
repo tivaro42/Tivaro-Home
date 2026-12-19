@@ -17,7 +17,8 @@ class Feeds {
         double progress;
         String score="",followed="",rating="",homeBadge="",awayBadge="",leagueBadge="",venue="",league="";
         String broadcast="",homeGoals="",awayGoals="";
-        long duration,time;
+        String event="",logo="";
+        long duration,time,ended;
         boolean live,finished;
         int position;
         Item(String t,String d,String i,String a,String o){
@@ -55,7 +56,7 @@ class Feeds {
         c.setReadTimeout(9000);
         if(token!=null){
             c.setInstanceFollowRedirects(false);
-            c.setRequestProperty("Authorization","MediaBrowser Client=\"Tivaro Home\", Device=\"Android TV\", DeviceId=\""+device+"\", Version=\"1.2.0\", Token=\""+token+"\"");
+            c.setRequestProperty("Authorization","MediaBrowser Client=\"Tivaro Home\", Device=\"Android TV\", DeviceId=\""+device+"\", Version=\"1.3.0\", Token=\""+token+"\"");
         }
         return c;
     }
@@ -86,6 +87,9 @@ class Feeds {
             boolean poster=art.equals(id)&&o.optJSONArray("BackdropImageTags")!=null&&o.getJSONArray("BackdropImageTags").length()==0;
             Item card=new Item(series.isEmpty()?title:series,series.isEmpty()?o.optString("ProductionYear"):title,
                 base+"/Items/"+art+"/Images/"+(poster?"Primary":"Backdrop")+"/0?maxWidth=1280",id,"jelly");
+            JSONObject tags=o.optJSONObject("ImageTags");
+            String logoId=tags!=null&&tags.has("Logo")?id:o.optString("ParentLogoItemId",o.optString("SeriesId",id));
+            card.logo=base+"/Items/"+logoId+"/Images/Logo?maxWidth=900&maxHeight=180";
             JSONObject data=o.optJSONObject("UserData");
             card.duration=o.optLong("RunTimeTicks",0)/10000L;
             card.rating=o.optString("OfficialRating","");
@@ -95,62 +99,5 @@ class Feeds {
             list.add(card);
         }
         return list;
-    }
-    static Set<String> roster(int index)throws Exception{
-        String url="https://site.api.espn.com/apis/site/v2/sports/"+PATH[index]+"/teams?limit=1000";
-        JSONArray teams=json(url,null,null).getJSONArray("sports").getJSONObject(0).getJSONArray("leagues")
-            .getJSONObject(0).getJSONArray("teams");
-        Set<String> result=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        for(int i=0;i<teams.length();i++)result.add(teams.getJSONObject(i).getJSONObject("team").getString("displayName"));
-        return result;
-    }
-    static List<Item> fixtures(int index)throws Exception{
-        String path="https://site.api.espn.com/apis/site/v2/sports/"+PATH[index]+"/scoreboard";
-        java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat("yyyyMMdd",Locale.US);
-        Calendar start=Calendar.getInstance(),end=Calendar.getInstance();
-        start.add(Calendar.DATE,-3);
-        end.add(Calendar.DATE,7);
-        JSONObject board;
-        try{
-            board=json(path+"?dates="+fmt.format(start.getTime())+"-"+fmt.format(end.getTime())+"&limit=100",null,null);
-        }catch(IOException|JSONException failure){
-            board=json(path,null,null);
-        }
-        JSONArray games=board.getJSONArray("events"),jsonLeagues=board.optJSONArray("leagues");
-        List<Item> result=new ArrayList<>(), finals=new ArrayList<>();
-        for(int i=0;i<games.length();i++){
-            JSONObject game=games.getJSONObject(i), status=game.getJSONObject("status").getJSONObject("type");
-            JSONArray pair=game.getJSONArray("competitions").getJSONObject(0).getJSONArray("competitors");
-            if(pair.length()!=2)continue;
-            JSONObject a=pair.getJSONObject(0),b=pair.getJSONObject(1);
-            String state=status.getString("state");
-            String label=status.optString("shortDetail");
-            boolean pre=state.equals("pre"), live=state.equals("in");
-            if(pre){
-                try{label=java.time.OffsetDateTime.parse(game.getString("date")).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM  ·  HH:mm"));}catch(Exception ignored){}
-            }
-            String[] teams={a.getJSONObject("team").getString("displayName"),b.getJSONObject("team").getString("displayName")};
-            String score=pre?"  v  ":"   "+a.optString("score")+" – "+b.optString("score")+"   ";
-            Item item=new Item(a.getJSONObject("team").optString("abbreviation")+score+b.getJSONObject("team").optString("abbreviation"),(live?"LIVE  ·  ":"")+label,"","scores","sport");
-            item.teams=teams;
-            item.homeBadge=a.getJSONObject("team").optString("logo");
-            item.awayBadge=b.getJSONObject("team").optString("logo");
-            item.league=LEAGUES[index];item.live=live;item.finished=state.equals("post");
-            JSONObject venue=game.getJSONArray("competitions").getJSONObject(0).optJSONObject("venue");
-            if(venue!=null)item.venue=venue.optString("fullName");
-            try{item.time=java.time.Instant.parse(game.getString("date")).toEpochMilli();}catch(Exception ignored){
-                try{item.time=java.time.OffsetDateTime.parse(game.getString("date")).toInstant().toEpochMilli();}catch(Exception ignoredDate){}
-            }
-            JSONArray comps=jsonLeagues;
-            if(comps!=null&&comps.length()>0){
-                JSONArray logos=comps.getJSONObject(0).optJSONArray("logos");
-                if(logos!=null&&logos.length()>0)item.leagueBadge=logos.getJSONObject(0).optString("href");
-            }
-            if(!pre)item.score=a.optString("score")+" : "+b.optString("score");
-            if(live)result.add(0,item);else if(pre)result.add(item);else finals.add(0,item);
-        }
-        if(result.size()>22)result=new ArrayList<>(result.subList(0,22));
-        result.addAll(finals.subList(0,Math.min(10,finals.size())));
-        return result;
     }
 }

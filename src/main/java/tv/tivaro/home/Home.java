@@ -47,7 +47,7 @@ public class Home extends Activity {
     Bundle shared;
     LinearLayout dots;
     TextView metadata;
-    ImageView photo;
+    ImageView photo,titleArt;
     static final String APPS="Favourite apps";
     LinearLayout appRail;
     boolean linked;
@@ -65,44 +65,98 @@ public class Home extends Activity {
     }
     final List<Item> playerTeams=new ArrayList<>();
     final Map<String,List<Item>> extraGames=new LinkedHashMap<>();
-    void combineTeams(){
-        List<Item> picked=new ArrayList<>(playerTeams);
-        Set<String> chosen=set("teams");
-        Set<String> found=new HashSet<>();
-        for(Item card:playerTeams)found.add(card.followed);
+    Map<String,JSONObject> playerClubs(){
+        Map<String,JSONObject> result=new LinkedHashMap<>();
         if(shared!=null)try{
-            JSONArray saved=new JSONArray(shared.getString("favourites","[]"));
-            for(int n=0;n<saved.length();n++){
-                JSONObject club=saved.getJSONObject(n);
-                String team=club.getString("name");
-                if(found.add(team)){
-                    Item idle=new Item(team,"Tivaro","","scores","sport");
-                    idle.followed=team;idle.homeBadge=club.optString("badge");picked.add(idle);
-                }
+            JSONArray clubs=new JSONArray(shared.getString("favourites","[]"));
+            for(int n=0;n<clubs.length();n++){
+                JSONObject t=clubs.getJSONObject(n);
+                result.put(t.getString("name"),t);
             }
         }catch(JSONException ignored){}
-        List<List<Item>> all=new ArrayList<>(extraGames.values());
-        for(String name:rows.keySet())if(!name.equals(TEAMS))all.add(rows.get(name));
-        for(List<Item> list:all)for(Item game:list)if(game.teams!=null){
-            for(String team:game.teams)if(chosen.contains(team)&&found.add(team)&&!picked.contains(game))picked.add(game);
+        return result;
+    }
+    void combineTeams(){
+        Map<String,JSONObject> clubs=playerClubs();
+        Set<String> chosen=new LinkedHashSet<>(clubs.keySet());
+        for(Item item:playerTeams)if(!item.followed.isEmpty())chosen.add(item.followed);
+        chosen.addAll(set("teams"));
+        List<Item> picked=new ArrayList<>(), pool=new ArrayList<>(playerTeams);
+        for(List<Item> games:extraGames.values())pool.addAll(games);
+        for(String name:rows.keySet())if(!name.equals(TEAMS))pool.addAll(rows.get(name));
+        long now=System.currentTimeMillis();
+        Set<String> handled=new HashSet<>();
+        for(String club:chosen){
+            if(!handled.add(Schedule.key(club)))continue;
+            List<Item> next=Schedule.select(pool,club,now);
+            if(!next.isEmpty()){
+                Item game=next.get(0);
+                if(!picked.contains(game))picked.add(game);
+            }else{
+                Item idle=new Item(club,extraGames.containsKey(club)?"Check schedule in Tivaro":"Checking fixtures…","","scores","sport");
+                if(clubs.containsKey(club)){idle.followed=club;idle.homeBadge=clubs.get(club).optString("badge");}
+                picked.add(idle);
+            }
         }
-        for(String team:chosen)if(!found.contains(team))picked.add(new Item(team,"No fixture available","","scores","sport"));
         rows.put(TEAMS,picked);
     }
-    void loadExtras(int version,Map<String,String> followed){
-        Map<String,String> all=catalog(shared,"catalog");
-        for(int i=0;i<LEAGUES.length;i++)all.putIfAbsent(LEAGUES[i],"local:"+i);
-        Set<String> names=set("teams");
-        for(String league:all.keySet()){
-            if(rows.containsKey(league)||followed.containsKey(league)||Collections.disjoint(names,set("roster/"+league)))continue;
-            String id=all.get(league);
-            sportsRow(version,"extra/"+league,()->id.startsWith("local:")?fixtures(Integer.parseInt(id.substring(6))):games(this,id));
+    Map<String,String> paths(){
+        Map<String,String> paths=new LinkedHashMap<>();
+        for(int i=0;i<LEAGUES.length;i++)paths.put(LEAGUES[i],PATH[i]);
+        if(shared!=null)try{
+            JSONArray list=new JSONArray(shared.getString("catalog","[]"));
+            for(int n=0;n<list.length();n++){
+                JSONObject lg=list.getJSONObject(n);
+                if(lg.has("path"))paths.put(lg.getString("name"),lg.getString("path"));
+            }
+        }catch(JSONException ignored){}
+        return paths;
+    }
+    void loadExtras(int version){
+        Map<String,JSONObject> clubs=playerClubs();
+        Set<String> names=set("teams");names.addAll(clubs.keySet());
+        Map<String,String> paths=paths();
+        for(String club:names){
+            JSONObject t=clubs.getOrDefault(club,new JSONObject());
+            String path=t.optString("path",pref("path/"+club));
+            String id=t.optString("id",pref("teamId/"+club));
+            if(path.isEmpty())for(String league:paths.keySet())if(set("roster/"+league).contains(club)){
+                path=paths.get(league);break;
+            }
+            if(id.startsWith("espn-t-"))id=id.substring(id.lastIndexOf('-')+1);
+            else if(clubs.containsKey(club))id="";
+            final String route=path,number=id;
+            sportsRow(version,"extra/"+club,()->{
+                if(!route.isEmpty())return Schedule.team(club,route,number);
+                // Migrate older favourites that were saved by name alone.
+                for(String candidate:PATH){
+                    if(version!=generation)break;
+                    try{
+                        for(Map.Entry<String,String> team:Schedule.roster(candidate).entrySet()){
+                            if(!Schedule.key(team.getKey()).equals(Schedule.key(club)))continue;
+                            save("path/"+club,candidate);save("teamId/"+club,team.getValue());
+                            return Schedule.team(club,candidate,team.getValue());
+                        }
+                    }catch(Exception ignored){}
+                }
+                return Collections.emptyList();
+            });
         }
     }
     String media(String key){return usePlayer()?(shared==null?"":shared.getString(key,"")):pref(key);}
     boolean defaultHome(){
         ResolveInfo r=getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),PackageManager.MATCH_DEFAULT_ONLY);
         return r!=null&&r.activityInfo!=null&&getPackageName().equals(r.activityInfo.packageName);
+    }
+    void launcherOptions(){
+        menu("Default launcher",new String[]{"Choose Home app","Shield Home button fallback","Android Home settings"},i->{
+            if(i==0)chooseHome();
+            else if(i==2)homeSettings();
+            else new AlertDialog.Builder(this).setTitle("Shield Home button fallback")
+                .setMessage("If Home still opens Android TV, enable Tivaro Home button in Accessibility. It opens Tivaro Home when the built-in launcher appears. It only receives launcher window changes and cannot read screen contents. Turn it off there to restore normal behaviour.")
+                .setPositiveButton("Accessibility settings",(d,n)->start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("Cancel",null).show();
+        });
     }
     void chooseHome(){
         if(defaultHome()){toast("Tivaro Home is your default launcher");return;}
@@ -252,12 +306,25 @@ public class Home extends Activity {
         if(!drawer){
             LinearLayout h=line(true);h.setPadding(dp(14),0,dp(14),0);
             kicker=label("",11,mint);kicker.setLetterSpacing(.14f);
-            title=label("",36,Color.WHITE);title.setTypeface(Typeface.DEFAULT_BOLD);
+            title=label("",26,Color.WHITE);title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setSingleLine(false);title.setMaxLines(3);title.setEllipsize(null);
+            title.setIncludeFontPadding(false);
+            title.setAutoSizeTextTypeUniformWithConfiguration(dp(11),dp(26),1,android.util.TypedValue.COMPLEX_UNIT_PX);
+            FrameLayout titleArea=new FrameLayout(this);
+            titleArt=new ImageView(this);titleArt.setScaleType(ImageView.ScaleType.FIT_START);
+            titleArt.setAdjustViewBounds(true);
+            titleArea.addView(title);titleArea.addView(titleArt);
             subtitle=label("",14,0xffd0dce3);
-            h.addView(kicker,-1,dp(26));h.addView(title,-1,dp(54));h.addView(subtitle,-1,dp(32));
+            h.addView(kicker,-1,dp(24));h.addView(titleArea,-1,dp(72));h.addView(subtitle,-1,dp(26));
             metadata=label("",13,0xffe7edf5);h.addView(metadata,-1,dp(21));
             dots=line(false);h.addView(dots,-1,dp(22));
-            hero=h;interactive(h,this::openSlide,0,12);
+            hero=h;h.setFocusable(true);h.setOnClickListener(v->openSlide());
+            h.setPivotX(0);h.setAlpha(.90f);
+            h.setOnFocusChangeListener((v,on)->{
+                v.animate().alpha(on?1f:.9f).scaleX(on?1.018f:1).scaleY(on?1.018f:1).setDuration(160).start();
+                subtitle.setTextColor(on?mint:0xffd0dce3);
+                kicker.setLetterSpacing(on?.20f:.14f);
+            });
             h.setOnKeyListener((v,k,event)->{
                 if(slides.size()<2||(k!=KeyEvent.KEYCODE_DPAD_LEFT&&k!=KeyEvent.KEYCODE_DPAD_RIGHT))return false;
                 if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0){
@@ -278,6 +345,8 @@ public class Home extends Activity {
     void showSlide(){
         if(drawer)return;
         dots.removeAllViews();metadata.setText("");
+        titleArt.setVisibility(View.GONE);titleArt.setImageDrawable(null);titleArt.setTag(null);
+        title.setVisibility(View.VISIBLE);
         if(slides.isEmpty()){
             kicker.setText("T I V A R O    /    HOME"); title.setText("Live TV");
             subtitle.setText("▶    Open live channels in Tivaro");
@@ -296,7 +365,9 @@ public class Home extends Activity {
             size.rightMargin=dp(6);dots.addView(dot,size);
         }
         title.setText(i.title);subtitle.setText("▶    "+i.detail+"    ·    "+Math.round(100*i.progress)+"% watched");
+        hero.setContentDescription(i.title+" "+i.detail+" "+metadata.getText());
         image(backdrop,i,true);
+        if(!i.logo.isEmpty())image(titleArt,new Item(i.title,"",i.logo,"","jelly"),true);
     }
     void openSlide(){if(slides.isEmpty())launch("@live");else open(slides.get(slide));}
     LinearLayout rail(LinearLayout parent,String name){
@@ -424,10 +495,26 @@ public class Home extends Activity {
         catch(RuntimeException e){toast("Unavailable on this TV");}
     }
     void open(Item item){
-        if(item.owner.equals("setup")){launch("@live");return;}
+        if(item.owner.equals("setup")){
+            new AlertDialog.Builder(this).setTitle("Favourite TV programmes")
+                .setMessage(item.detail.startsWith("Accounts")?"Choose the same Google account in Home and Tivaro.":shared==null?
+                    "Install the matching Tivaro Player companion on this TV and open it once. Stock Tivaro only shares Android TV preview channels.":
+                    shared.getBoolean("locked")?"Tivaro parental controls restrict sharing.":"Check favourite channels in your active Tivaro guide playlists.")
+                .setPositiveButton("Open Tivaro",(d,n)->launch("@live")).setNegativeButton("Close",null).show();return;
+        }
         if(item.owner.equals("sport")){launch("@scores");return;}
         if(item.owner.equals("jelly")){
-            start(new Intent(this,Playback.class).putExtra("server",media("server")).putExtra("user",media("user")).putExtra("shared",usePlayer()).putExtra("id",item.action).putExtra("position",item.position));
+            String name=item.title+(item.detail.isEmpty()?"":" · "+item.detail);
+            Intent video=new Intent().putExtra("title",name).putExtra("server",media("server"))
+                .putExtra("user",media("user")).putExtra("shared",usePlayer()).putExtra("id",item.action)
+                .putExtra("position",item.position).putExtra("language",shared==null?"":shared.getString("language",""));
+            if(usePlayer()&&shared!=null&&shared.getInt("version")>=3){
+                try{
+                    startActivityForResult(video.setClassName(TV,TV+".launcher.HomeActivity"),42);
+                    return;
+                }catch(ActivityNotFoundException|SecurityException ignored){}
+            }
+            start(video.setClass(this,Playback.class));
             return;
         }
         try{
@@ -445,7 +532,7 @@ public class Home extends Activity {
         if(large&&!key.equals(target.getTag()))target.setImageDrawable(null);
         target.setTag(key);
         Bitmap cached=cache.get(key);
-        if(cached!=null){target.setImageBitmap(cached);target.setVisibility(View.VISIBLE);return;}
+        if(cached!=null){if(target==titleArt)title.setVisibility(View.INVISIBLE);target.setImageBitmap(cached);target.setVisibility(View.VISIBLE);return;}
         String token=item.owner.equals("jelly")?media("token"):null;
         if(token!=null&&!url.startsWith(media("server")+"/Items/"))return;
         art.execute(()->{
@@ -462,6 +549,7 @@ public class Home extends Activity {
                     cache.put(key,b);
                     handler.post(()->{
                         if(key.equals(target.getTag())){
+                            if(target==titleArt)title.setVisibility(View.INVISIBLE);
                             target.setVisibility(View.VISIBLE);target.setAlpha(0f);target.setImageBitmap(b);target.animate().alpha(1).setDuration(450);
                         }
                     });
@@ -560,7 +648,10 @@ public class Home extends Activity {
                     if(item.teams!=null){
                         matchCard(surface,item);
                         box.setContentDescription(item.title+" "+item.detail+" "+item.venue);
-                        box.setOnLongClickListener(v->{teams(item.teams);return true;});
+                        box.setOnLongClickListener(v->{
+                            String path=paths().get(name);
+                            if(path!=null)for(String team:item.teams)save("path/"+team,path);
+                            teams(item.teams);return true;});
                         continue;
                     }
                     if(!item.homeBadge.isEmpty()){
@@ -619,7 +710,7 @@ public class Home extends Activity {
             Bundle data=mismatch?null:incoming;
             Map<String,List<Item>> next=new LinkedHashMap<>(), previews=channels(this);
             List<Item> tv=programmes(data,previews);
-            if(tv.isEmpty()&&installed)tv.add(new Item("Live TV","Open favourites in Tivaro","","live","setup"));
+            if(tv.isEmpty()&&installed)tv.add(new Item("Favourite TV programmes",mismatch?"Accounts differ · Select for details":data==null?"Player update required":data.getBoolean("locked")?"Parental lock enabled":"No visible favourites","","live","setup"));
             next.put(TV_ROW,tv);
             List<Item> picked=new ArrayList<>();
             if(data!=null){
@@ -654,21 +745,26 @@ public class Home extends Activity {
                 if(!linked||data.getBoolean("locked")||data.containsKey("favourites"))playerTeams.clear();
                 slides.clear();slides.addAll(resume);showSlide();
                 rows.clear();rows.putAll(next);combineTeams();drawRows();
-                loadExtras(version,catalog(data,"leagues"));
+                loadExtras(version);
                 if(data!=null){
                     try{
                         JSONArray followed=new JSONArray(data.getString("leagues","[]"));
                         for(int n=0;n<followed.length();n++){
                             JSONObject lg=followed.getJSONObject(n);
                             String id=lg.getString("id"), name=lg.getString("name");
-                            sportsRow(version,name,()->games(this,id));
+                            String path=lg.optString("path");
+                            sportsRow(version,name,()->{
+                                List<Item> source=new ArrayList<>(games(this,id));
+                                if(!path.isEmpty())try{source.addAll(Schedule.league(name,path));}catch(Exception ignored){}
+                                return source;
+                            });
                         }
                     }catch(JSONException ignored){}
                     if(!data.getBoolean("locked"))sportsRow(version,TEAMS,()->games(this,null));
                 }else{
                     for(int i=0;i<LEAGUES.length;i++){
                         final int index=i;
-                        if(leagues.contains(LEAGUES[i]))sportsRow(version,LEAGUES[i],()->fixtures(index));
+                        if(leagues.contains(LEAGUES[i]))sportsRow(version,LEAGUES[i],()->Schedule.league(LEAGUES[index],PATH[index]));
                     }
                 }
             });
@@ -679,7 +775,11 @@ public class Home extends Activity {
             if(version!=generation)return;
             List<Item> results=new ArrayList<>();
             try{
-                results.addAll(load.call());
+                List<Item> raw=load.call();
+                long now=System.currentTimeMillis();
+                for(Item i:raw)Schedule.rememberFinish(prefs,i,now);
+                if(name.startsWith("extra/")||name.equals(TEAMS))results.addAll(raw);
+                else results.addAll(Schedule.select(raw,null,now));
                 if(results.isEmpty()&&!name.equals(TEAMS))results.add(new Item("No fixtures","Check back later","","scores","sport"));
             }catch(Exception e){results.add(new Item("Scores unavailable","Open Tivaro Sports","","scores","sport"));}
             handler.post(()->{
@@ -728,7 +828,7 @@ public class Home extends Activity {
                 case 4:manageRows(0);break;
                 case 5:start(new Intent(Settings.ACTION_SETTINGS));break;
                 case 6:Updates.settings(this);break;
-                case 7:chooseHome();break;
+                case 7:launcherOptions();break;
             }
         });
     }
@@ -756,7 +856,7 @@ public class Home extends Activity {
             if(index==0){
                 Set<String> local=set("teams");
                 List<String> names=new ArrayList<>();
-                for(Item card:rows.getOrDefault(TEAMS,Collections.emptyList()))if(!card.followed.isEmpty())names.add(card.followed+"  ·  Tivaro");
+                for(String club:playerClubs().keySet())names.add(club+"  ·  Tivaro");
                 names.addAll(local);
                 if(names.isEmpty()){toast("Choose a league to follow teams");return;}
                 menu("My teams",names.toArray(new String[0]),i->{
@@ -765,17 +865,31 @@ public class Home extends Activity {
                 });
                 return;
             }
-            String league=options.get(index),id=leagues.get(league);
+            String league=options.get(index),id=leagues.get(league),route=paths().get(league);
             toast("Loading "+league);
             io.execute(()->{
                 Set<String> names=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
                 try{
-                    if(id.startsWith("local:"))names.addAll(roster(Integer.parseInt(id.substring(6))));
+                    if(id.startsWith("local:")){
+                        String path=PATH[Integer.parseInt(id.substring(6))];
+                        Map<String,String> roster=Schedule.roster(path);
+                        names.addAll(roster.keySet());
+                        SharedPreferences.Editor edit=prefs.edit();
+                        for(Map.Entry<String,String> team:roster.entrySet())edit.putString("path/"+team.getKey(),path).putString("teamId/"+team.getKey(),team.getValue());
+                        edit.apply();
+                    }
                     else{
                         Bundle b=request(this,"roster",id);
                         if(b!=null){
                             JSONArray data=new JSONArray(b.getString("names","[]"));
-                            for(int i=0;i<data.length();i++)names.add(data.getString(i));
+                            JSONObject ids=new JSONObject(b.getString("ids","{}"));
+                            SharedPreferences.Editor edit=prefs.edit();
+                            for(int i=0;i<data.length();i++){
+                                String name=data.getString(i);names.add(name);
+                                String code=ids.optString(name);
+                                if(route!=null&&code.startsWith("espn-t-"))edit.putString("path/"+name,route).putString("teamId/"+name,code.substring(code.lastIndexOf('-')+1));
+                            }
+                            edit.apply();
                         }
                     }
                 }catch(Exception ignored){}
@@ -785,7 +899,7 @@ public class Home extends Activity {
                 handler.post(()->{
                     if(!active)return;
                     if(names.isEmpty()){toast("No roster available for "+league);return;}
-                    Set<String> fromPlayer=new HashSet<>();
+                    Set<String> fromPlayer=new HashSet<>(playerClubs().keySet());
                     for(Item item:rows.getOrDefault(TEAMS,Collections.emptyList()))if(!item.followed.isEmpty())fromPlayer.add(item.followed);
                     String[] teams=names.toArray(new String[0]),labels=teams.clone();
                     Set<String> chosen=set("teams");
@@ -809,6 +923,8 @@ public class Home extends Activity {
     void updatePhoto(){
         profile.setText(initial());
         String url=pref("photo");
+        if(url.isEmpty()&&shared!=null&&pref("account").isEmpty()&&!prefs.getBoolean("signedOut",false))
+            url=shared.getString("photo","");
         if(url.isEmpty()&&shared!=null&&!pref("account").isEmpty()&&pref("account").equalsIgnoreCase(shared.getString("account","")))
             url=shared.getString("photo","");
         if(url.equals(photo.getTag(R.id.avatar_url))&&(url.isEmpty()||photo.getDrawable()!=null))return;
@@ -818,7 +934,7 @@ public class Home extends Activity {
         if(url.startsWith("https://"))image(photo,new Item("","",url,"","avatar"),false);
     }
     void selected(String account,String url){
-        prefs.edit().putString("account",account).putString("photo",url).apply();
+        prefs.edit().putBoolean("signedOut",account.isEmpty()).putString("account",account).putString("photo",url).apply();
         warnedAccount=false;shared=null;playerTeams.clear();slides.clear();rows.clear();
         cache.evictAll();updatePhoto();showSlide();drawRows();refresh();
     }
@@ -830,6 +946,12 @@ public class Home extends Activity {
         menu(pref("account").isEmpty()?"Google account":pref("account"),new String[]{"Sign in with Google","Choose device account","Sign out of Home"},i->{
             if(i==2){google.signOut();selected("","");return;}
             if(i==1){chooseAccount();return;}
+            if(shared!=null&&shared.getInt("version")>=3){
+                try{
+                    startActivityForResult(new Intent("tv.tivaro.home.PROFILE").setClassName(TV,TV+".launcher.HomeActivity"),43);
+                    return;
+                }catch(RuntimeException ignored){}
+            }
             try{startActivityForResult(google.getSignInIntent(),9);}catch(RuntimeException e){chooseAccount();}
         });
     }
@@ -843,6 +965,13 @@ public class Home extends Activity {
             new AlertDialog.Builder(this).setTitle("Home app unchanged")
                 .setMessage("You can also try Android’s Home settings. Some TVs only allow the built-in launcher.")
                 .setNegativeButton("Close",null).setPositiveButton("Home settings",(d,n)->homeSettings()).show();
+        }
+        if(code==43){
+            if(result==RESULT_OK&&data!=null&&data.getStringExtra("email")!=null){
+                String url=data.getStringExtra("photo");
+                selected(data.getStringExtra("email"),url==null?"":url);
+                if(url==null||url.isEmpty())toast("Google did not return a profile photo");
+            }else toast("Google sign-in was cancelled or unavailable");
         }
         if(code==9){
             try{

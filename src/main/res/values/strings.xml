@@ -1,0 +1,3 @@
+<resources>
+    <string name="redirect_description">Opens Tivaro Home when the built-in Android TV launcher appears. Receives only launcher window changes. Does not read screen content, capture keys or send data. Switch this service off to restore normal Home behaviour.</string>
+</resources>

@@ -57,6 +57,7 @@ final class Companion {
             for(int n=0;n<a.length();n++){
                 JSONObject o=a.getJSONObject(n);
                 Item card=new Item(o.getString("title"),o.optString("detail"),"","scores","sport");
+                card.event=o.optString("event");
                 card.followed=o.optString("team");
                 card.homeBadge=o.optString("badge");
                 card.broadcast=o.optString("broadcast");
